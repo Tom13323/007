@@ -91,10 +91,6 @@ About 1,000 games per setting. Luck moves a win rate by about ±0.015.
 | Unfinished after 60 rounds | .014 | .034 | .004 |
 | 1 vs 1 against the old bot | **.674** | .599 | – |
 
-![v2 compared with v1 and the old bot](figures/v2_vs_previous_bots.png)
-
-In the chart, "you" means me, the player the two models imitate.
-
 ## 6. Against the real me
 
 The tests above use models of me. These are my real games, counted on 2026-12-22:
