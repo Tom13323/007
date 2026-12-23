@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-007 - bot trainer (for 007-premode-pygame-v10.py)
+007 - bot trainer (for 007-premode-pygame-v15.py)
 =================================================
 The game saves two things in bot_data_v10/ :
     game_records.jsonl        every game you played (one line per game, all actions of all players)
@@ -45,7 +45,7 @@ MAX_ROUNDS = 120
 
 def load_game():
     sys.dont_write_bytecode = True
-    path = os.path.join(HERE, "007-premode-pygame-v10.py")
+    path = os.path.join(HERE, "007-premode-pygame-v15.py")
     spec = importlib.util.spec_from_file_location("game007", path)
     g = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(g)

@@ -75,7 +75,6 @@ Your game records stay on your computer (on the website: in your browser). Nothi
 | `training/` | How the three kinds of bot were made |
 | `007-train-bot.py` | Re-tunes the old bot from your recorded games. The game runs it after every match |
 | `docs/` | The website (JavaScript) |
-| `007-premode-pygame-v10.py`, `007-premode-pygame-v10.2.py` | Earlier versions. `007-train-bot.py` needs the v10 file when you run it by hand |
 
 Keep the folders as they are: the game looks for the two networks in `REINFORCED_BOT/`.
 
