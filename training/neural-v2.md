@@ -75,8 +75,6 @@ A copy was saved and tested every 25,000 games. To be chosen, it had to pass all
 Only two of the 25 saved versions passed everything. Both played 1,000 more games per setting, and the slightly
 better one was kept: the version after 500,000 games.
 
-![What changed during training](figures/v2_training_curves.png)
-
 Most of the improvement came in the first 25,000 games. After that the results mostly move up and down with luck.
 
 ## 5. Results
@@ -95,7 +93,7 @@ About 1,000 games per setting. Luck moves a win rate by about ±0.015.
 
 ![v2 compared with v1 and the old bot](figures/v2_vs_previous_bots.png)
 
-In the charts, "you" means me, the player the two models imitate.
+In the chart, "you" means me, the player the two models imitate.
 
 ## 6. Against the real me
 
