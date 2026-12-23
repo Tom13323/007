@@ -1,16 +1,25 @@
 """
-Export what the website needs from the Python game, plus the test cases that prove the JavaScript
-version computes the same things.
+Export what the website needs from the v15 game, plus the test cases that check that the JavaScript
+version computes the same things.  This is what ties the website to 007-premode-pygame-v15.py: run it
+again after every change to the game, then run tests/run_tests.js.
 
-    python tools/export_from_python.py          (run from anywhere)
+    python docs/tools/export_from_python.py               everything
+    python docs/tools/export_from_python.py --site-only   only the files the website uses (needs no game records)
 
 Writes
-  js/v2p.js              the 676 solved values of the 2-player game (used by the website)
+  js/v2p.js              the 676 solved values of the 2-player game
+  js/v15data.js          the weights of the networks Neural v1 and v2, and the script of the sample game
+  version.json           which game file and which networks the website was made from (SHA-256)
   tests/cases/*.json     test cases for tests/run_tests.js.  They contain games from bot_data_v10,
                          so they stay on this computer: never upload tests/cases/.
+Options: --root DIR   the folder with bot_data_v10/ and 007-train-bot.py (default: the game's folder)
+         --cases DIR  where the test cases go (default: tests/cases/)
 
-The Python game and bot_data_v10 are only read, never changed.
+The game, the networks and bot_data_v10 are only read, never changed.
 """
+import argparse
+import base64
+import hashlib
 import importlib.util
 import json
 import os
@@ -20,19 +29,22 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.dirname(HERE)
-ROOT = os.path.dirname(SITE)                                   # the 007 folder
-GAME = os.path.join(ROOT, "007-premode-pygame-v10.2.py")
+REPO = os.path.dirname(SITE)                                   # the folder with the game
+ap = argparse.ArgumentParser()
+ap.add_argument("--site-only", action="store_true")
+ap.add_argument("--root", default=REPO)
+ap.add_argument("--cases", default=os.path.join(SITE, "tests", "cases"))
+ARGS = ap.parse_args()
+ROOT, CASES = os.path.abspath(ARGS.root), os.path.abspath(ARGS.cases)
+GAME = os.path.join(REPO, "007-premode-pygame-v15.py")
+NETS = {"v1": "REINFORCED_BOT/models/reinforced_bot.npz", "v2": "REINFORCED_BOT/v2/models/reinforced_bot_v2.npz"}
 RECORDS = os.path.join(ROOT, "bot_data_v10", "game_records.jsonl")
-CASES = os.path.join(SITE, "tests", "cases")
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 spec = importlib.util.spec_from_file_location("game007", GAME)
 g = importlib.util.module_from_spec(spec)
 sys.modules["game007"] = g
 spec.loader.exec_module(g)
-spec_t = importlib.util.spec_from_file_location("train007", os.path.join(ROOT, "007-train-bot.py"))
-tb = importlib.util.module_from_spec(spec_t)
-spec_t.loader.exec_module(tb)
 
 
 # ---------------------------------------------------------------- a random generator that JS copies exactly
@@ -96,24 +108,75 @@ def state_dump(st):
             "learn": [[k, [[a, c] for a, c in acts.items()]] for k, acts in st["learn"].t.items()]}
 
 
+def sha256(path, is_text=False):
+    """Fingerprint of a file; for text files the line endings do not matter (git may change them)."""
+    data = open(path, "rb").read()
+    return hashlib.sha256(data.replace(b"\r\n", b"\n") if is_text else data).hexdigest()
+
+
+def export_site():
+    """Write the files the website uses."""
+    V = g.get_v2p()
+    with open(os.path.join(SITE, "js", "v2p.js"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("// The 676 solved values of the 2-player game, exported from 007-premode-pygame-v15.py\n"
+                "// by tools/export_from_python.py.  Do not edit by hand.\n")
+        f.write("var V2P_TABLE = " + json.dumps(V) + ";\n")
+        f.write("if (typeof module !== 'undefined') module.exports = V2P_TABLE;\n")
+    nets = {}
+    for name, path in NETS.items():
+        net = g.NNNet(os.path.join(REPO, path))
+        b64 = lambda a: base64.b64encode(a.astype("<f4").tobytes()).decode()
+        nets[name] = {"layers": [[W.shape[0], W.shape[1], b64(W), b64(b)] for W, b in net.hidden + [net.pi]]}
+    sample = {"rounds": [{"moves": {str(i): {"action": a, "target": t} for i, (a, t) in moves.items()}, "hint": hint, "note": note}
+                         for moves, hint, note in g.SAMPLE_ROUNDS],
+              "targetHint": g.SAMPLE_TARGET_HINT, "winSeconds": g.SAMPLE_WIN_SECONDS}
+    with open(os.path.join(SITE, "js", "v15data.js"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("// Exported from 007-premode-pygame-v15.py and the two .npz networks by tools/export_from_python.py.\n"
+                "// Do not edit by hand.  Weights: float32 numbers as base64, one [inputs, outputs, weights, biases] per layer.\n")
+        f.write("var V15_DATA = " + json.dumps({"sample": sample, "nets": nets}) + ";\n")
+        f.write("if (typeof module !== 'undefined') module.exports = V15_DATA;\n")
+    version = {"website": "v15", "game": os.path.basename(GAME), "game_sha256": sha256(GAME, True),
+               "networks": {name: {"file": path, "sha256": sha256(os.path.join(REPO, path))} for name, path in NETS.items()}}
+    with open(os.path.join(SITE, "version.json"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(version, indent=2) + "\n")
+    print(f"  js/v2p.js: {len(V)} values;  js/v15data.js: {len(nets)} networks, {len(sample['rounds'])} sample rounds;  version.json")
+
+
+def net_decisions(sel):
+    """What both networks compute at every bot turn of the selected games (the recorded moves are then played)."""
+    out = []
+    for gi, rec in enumerate(sel):
+        n, dec = rec["n"], []
+        bots = {(name, i): cls(i, TestRng(500 * gi + i)) for name, cls in (("v1", g.NetBot), ("v2", g.NetBot2)) for i in range(1, n)}
+        players = [g.make_player(i, "You" if i == 0 else f"Bot {i}", i == 0) for i in range(n)]
+        for rnd, rd in enumerate(rec["rounds"], 1):
+            pub = [dict(p) for p in players]
+            for (name, pid), b in bots.items():
+                if players[pid]["alive"]:
+                    ch = b.choose(pub, rnd)
+                    dec.append([rnd, name, pid, [list(t) for t in b.last_mix], ch["action"], ch["target"]])
+            out_ = g.resolve_round(players, {int(k): v for k, v in rd.items()})
+            for b in bots.values():
+                b.observe(pub, out_["actions"])
+            players = out_["players"]
+        out.append({"rec": rec, "seed_base": 500 * gi, "decisions": dec})
+    return out
+
+
 def main():
-    """Export the solved table and every group of test cases."""
+    """Export the website's files and every group of test cases."""
+    export_site()
+    if ARGS.site_only:
+        return
     recs = [json.loads(l) for l in open(RECORDS, encoding="utf-8") if l.strip()]
+    for r in recs:
+        r.pop("mixes", None)                                   # not needed here
     by_n = {n: [r for r in recs if r["n"] == n] for n in (2, 3, 5)}
     longest = max(recs, key=lambda r: len(r["rounds"]))
     sel = by_n[2] + by_n[3] + by_n[5][:20]
     if longest not in sel:
         sel.append(longest)
     print(f"{len(recs)} records read; {len(sel)} used for the tests")
-
-    # 1. the solved table, for the website
-    V = g.get_v2p()
-    with open(os.path.join(SITE, "js", "v2p.js"), "w", encoding="utf-8") as f:
-        f.write("// The 676 solved values of the 2-player game, exported from 007-premode-pygame-v10.2.py\n"
-                "// by tools/export_from_python.py.  Do not edit by hand.\n")
-        f.write("var V2P_TABLE = " + json.dumps(V) + ";\n")
-        f.write("if (typeof module !== 'undefined') module.exports = V2P_TABLE;\n")
-    print(f"  js/v2p.js: {len(V)} values")
 
     # 2. random generator check
     r = TestRng(12345)
@@ -193,7 +256,7 @@ def main():
             for pid, b in bots.items():
                 if players[pid]["alive"]:
                     ch = b.choose(pub, rnd)
-                    decisions.append([rnd, pid, [list(t) for t in b.last_probs], ch["action"], ch["target"]])
+                    decisions.append([rnd, pid, [list(t) for t in b.last_probs], ch["action"], ch["target"], [list(t) for t in b.last_mix]])
             out = g.resolve_round(players, acts)
             for b in bots.values():
                 b.observe(pub, out["actions"])
@@ -205,7 +268,12 @@ def main():
     dump("bot_decisions.json", {"games": dec_games,
                                 "final_states": {str(s): state_dump(st) for s, st in states.items()}})
 
+    dump("net_decisions.json", net_decisions(sel))
+
     # 7. the after-game re-tuning: every grid score + one tuning step from the defaults
+    spec_t = importlib.util.spec_from_file_location("train007", os.path.join(ROOT, "007-train-bot.py"))
+    tb = importlib.util.module_from_spec(spec_t)
+    spec_t.loader.exec_module(tb)
     sc = {str(w): tb.score_prediction(g, sel, w) for w in tb.GRID_W}
     ps = {str(r): tb.score_payoff(g, sel, r) for r in tb.GRID_R}
     with tempfile.TemporaryDirectory() as tmp:

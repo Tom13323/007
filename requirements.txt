@@ -1,0 +1,3 @@
+# 007 v15 - what to install before playing:   pip install -r requirements.txt
+pygame>=2.0,<3
+numpy                 # only for the Neural v1 / v2 bots

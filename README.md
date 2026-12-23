@@ -3,42 +3,18 @@ Author: Tom13323
 
 ## ▶ [Play it in your browser: tom13323.github.io/007](https://tom13323.github.io/007/)
 
-No installation: the website version runs the same game and the same bots in JavaScript.
+No installation. The website is version 15: the same rules, bots and neural networks as the desktop game.
 
 *How's your luck? Wanna gamble?*
 
-A multi-round, simultaneous-decision game: you against 1, 2 or 4 bots. Every round, everyone secretly
-picks one action at the same time; the last player alive wins.
+A multi-round, simultaneous-decision game: you against 1, 2 or 4 bots. Every round, everyone secretly picks
+one action at the same time. The last player alive wins.
 
-## How it works
+## How to play
 
-At its core 007 is rock-paper-scissors with bullets. Shoot beats Reload (a reloading player is
-defenseless), Defense beats Shoot (the shot is blocked), Reload beats Defense (you gain a bullet, they gain
-nothing). You must Reload before you can Shoot, and everyone's bullets are public, so the others can guess
-what you can afford. Bomb, Reflect and Machine Gun are special moves bought with bullets.
-
-The bots work in layers on top of one rules engine:
-
-```
-rules engine  ->  solved 2-player game  ->  model of your habits  ->  Monte-Carlo look-ahead (3+ players)
-                  (value iteration + LP)    (saved after every game)
-```
-
-- **2 players:** the duel is solved in advance (value iteration with a linear-programming matrix-game solver),
-  so the bot starts from a near-optimal mixed strategy.
-- **Your habits:** each bot keeps a model of how you play, for example how likely you are to defend again
-  after defending several rounds in a row, and blends exploiting it with the safe strategy.
-- **3 and 5 players:** Monte-Carlo look-ahead with the real rules engine and the solved 2-player values.
-- **Learning:** every finished game is saved on your computer. The bots update their memory of you, and
-  `007-train-bot.py` re-tunes two parameters after each game, in the background.
-
-| Difficulty | Deliberate mistakes | How much it exploits your habits |
-|---|---|---|
-| Easy | 35 % | none |
-| Normal | 3 % | medium |
-| Hard | none | strong |
-
-## Rules
+At its core 007 is rock-paper-scissors with bullets. Shoot beats Reload (a reloading player is defenseless),
+Defense beats Shoot (the shot is blocked), Reload beats Defense (you gain a bullet, they gain nothing). You
+must Reload before you can Shoot, and everyone's bullets are public, so the others can guess what you can afford.
 
 | Key | Action | Cost and effect |
 |---|---|---|
@@ -49,41 +25,69 @@ rules engine  ->  solved 2-player game  ->  model of your habits  ->  Monte-Carl
 | E | Reflect | once per game; Shoot and Bomb bounce back and the attackers die |
 | M | Machine Gun | -10 bullets, goes through Defense and Reflect |
 
-Two shots at each other cancel. Machine Gun against Machine Gun: both die. One more rule is hidden in the
-game.
+Two shots at each other cancel. Machine Gun against Machine Gun: both die. One more rule is hidden in the game.
 
-## Run it
+**New here?** Press **Sample game** on the Instruction page: a guided five-round game that shows you what to press.
 
-**In the browser:** open the link above.
+## Five opponents
 
-**On your computer** (needs Python 3 and pygame 2):
+| Button | What plays | Learns from your games? | How it was made |
+|---|---|---|---|
+| Easy, Normal, Hard | The old bot: a solved 2-player game, a model of your habits, and look-ahead for 3 and 5 players | Yes, after every game | [training/old-bot.md](training/old-bot.md) |
+| Neural v1 | A neural network trained with PPO on 50,000 simulated games | No | [training/neural-v1.md](training/neural-v1.md) |
+| Neural v2 | A second network, 600,000 games, trained to break a player who only defends | No | [training/neural-v2.md](training/neural-v2.md) |
+
+Each of these three documents explains how the bot was built or trained, why each setting was chosen, how it was
+tested, and where it is still weak.
+
+## New in version 15
+
+- **Two neural networks** to play against, in the desktop game and on the website.
+- **Replay with probabilities.** After a game, press REPLAY: every round shows how likely each bot was to choose
+  each action, and for Shoot and Machine Gun how likely each target was. The move it made is highlighted.
+- **Sample game**, the guided first game.
+
+## Run it on your computer
+
+You need Python 3.
 
 ```
-pip install -r requirements-v10.txt              # only pygame
-python 007-premode-pygame-v10.2.py               # play
-python 007-premode-pygame-v10.2.py --selftest    # rules and solver tests
+pip install -r requirements.txt
+python 007-premode-pygame-v15.py               # play
+python 007-premode-pygame-v15.py --selftest    # check the rules, the solver, the bots and the networks
 ```
 
-In the game: Space skips the animation of a round; on the Instruction page, put the mouse on an action to
-see it played. Options: `--mode 1|2|4`, `--difficulty easy|normal|hard`, `--timer 3|5|10`,
-`--skip-tutorial`, `--data-dir DIR`.
+`requirements.txt` installs pygame and numpy. Only the neural networks need numpy; without it their buttons are
+grey and the rest works.
 
-The bot trainer:
+In the game, Space skips the animation of a round. Options: `--mode 1|2|4`,
+`--difficulty easy|normal|hard|neural|neural2`, `--timer 3|5|10`, `--skip-tutorial`, `--data-dir DIR`.
 
-```
-python 007-train-bot.py              # rebuild the bot files from your recorded games
-python 007-train-bot.py --status     # what the bots know about you
-```
+Your game records stay on your computer (on the website: in your browser). Nothing is sent anywhere.
 
 ## Where things are
 
 | Path | What |
 |---|---|
-| `007-premode-pygame-v10.2.py` | The game: rules engine, bots, interface (current version) |
-| `007-train-bot.py` | Bot trainer; the game also calls it after every match |
-| `007-premode-pygame-v10.py` | Previous version |
-| `docs/` | The website version (JavaScript): `js/core.js` = rules and bots, `js/ui.js` = screens. `docs/tests/run_tests.js` checks that it computes exactly what the Python game computes |
-| `bot_data_v10/` | Created on first run: your game records and the bots' memory. Stays on your computer |
+| `007-premode-pygame-v15.py` | The game: rules, bots, networks, screens (current version) |
+| `REINFORCED_BOT/models/reinforced_bot.npz` | Neural v1, the trained weights |
+| `REINFORCED_BOT/v2/models/reinforced_bot_v2.npz` | Neural v2, the trained weights |
+| `training/` | How the three kinds of bot were made |
+| `007-train-bot.py` | Re-tunes the old bot from your recorded games. The game runs it after every match |
+| `docs/` | The website (JavaScript) |
+| `007-premode-pygame-v10.py`, `007-premode-pygame-v10.2.py` | Earlier versions. `007-train-bot.py` needs the v10 file when you run it by hand |
+
+Keep the folders as they are: the game looks for the two networks in `REINFORCED_BOT/`.
+
+## How the website is tied to the game
+
+The website is a JavaScript port, so it could drift away from the Python game. Three things prevent that:
+
+1. `docs/tools/export_from_python.py` reads the solved table, both networks and the sample game straight out of
+   `007-premode-pygame-v15.py` and the `.npz` files.
+2. `docs/version.json` stores a fingerprint of the game file and of both networks.
+3. `docs/tests/run_tests.js` fails if a fingerprint no longer matches. With recorded games available, it also
+   checks that both versions compute the same bot decisions.
 
 ## Use of AI
 
@@ -92,7 +96,8 @@ under my direction.
 
 ## Credits
 
-- Built with [pygame](https://www.pygame.org) (LGPL).
+- Built with [pygame](https://www.pygame.org) (LGPL) and [NumPy](https://numpy.org) (BSD).
+- The networks were trained with [PyTorch](https://pytorch.org).
 
 ## Licence
 

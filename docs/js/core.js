@@ -1,7 +1,7 @@
 /*
- * 007 v10.2 website - game core: rules engine, solved 2-player game, opponent model, bot, learning and
- * after-game re-tuning.  A line-by-line port of 007-premode-pygame-v10.2.py and 007-train-bot.py;
- * tests/run_tests.js proves that it computes the same results as the Python game.
+ * 007 v15 website - game core: rules engine, solved 2-player game, opponent model, bot, learning,
+ * after-game re-tuning and the two neural networks.  A port of 007-premode-pygame-v15.py and
+ * 007-train-bot.py; tests/run_tests.js checks that it computes the same results as the Python game.
  * To match Python exactly: Python's sum() -> pysum(), dicts keyed by player id -> Map, max()/min() keep the first best.
  * Works in the browser (global `Core`) and in Node (require).
  */
@@ -9,6 +9,8 @@
   "use strict";
   // the 676 solved values of the 2-player game (js/v2p.js)
   const V2P = (typeof module !== "undefined" && typeof require !== "undefined") ? require("./v2p.js") : root.V2P_TABLE;
+  // the two trained networks and the sample game, exported from the v15 game (js/v15data.js)
+  const V15 = (typeof module !== "undefined" && typeof require !== "undefined") ? require("./v15data.js") : root.V15_DATA;
 
   // ============================================================== constants and tuned variables
   const MG_COST = 10;
@@ -533,6 +535,7 @@
       this.rng = rng || new Rng();
       this.mem = new Map();
       this.last_probs = [];
+      this.last_mix = [];            // [action, target id or null, probability] of the last choice (REPLAY)
       this.my_streak = 0;
       this.state = state;
       if (state !== null && state !== undefined) this._mem(0).attachBase(state.human);
@@ -615,6 +618,7 @@
       s = pysum(mix);
       mix = mix.map((m) => m / s);
       this.last_probs = la.map((a, i) => [a, mix[i]]).sort((p1, p2) => (p2[1] - p1[1]));   // stable, like Python
+      this.last_mix = la.map((b, i) => [b, b === "shoot" || b === "mg" ? opp.id : null, mix[i]]).filter(([b]) => !ban.includes(b));
       const a = la[sampleIndex(mix, this.rng)];
       return { action: a, target: (a === "shoot" || a === "mg") ? opp.id : null };
     }
@@ -723,8 +727,157 @@
       const agg = {};
       cands.forEach(([a], i) => { agg[a] = (agg[a] || 0.0) + probs[i]; });
       this.last_probs = Object.entries(agg).sort((p1, p2) => (p2[1] - p1[1]));
+      this.last_mix = cands.map(([b, o], i) => [b, o, probs[i]]);
       const [a, t] = cands[sampleIndex(probs, rng)];
       return { action: a, target: t };
+    }
+  }
+
+  // ============================================================== neural networks v1 and v2 (NetBot, NetBot2 in Python)
+  const NN_KINDS = ["reload", "defense", "shoot", "bomb", "reflect", "mg"];
+  const NN_LAST = ["none"].concat(NN_KINDS);
+  // the 12 outputs: 0 reload, 1 defense, 2 bomb, 3 reflect, 4-7 shoot opponent slot k, 8-11 MG opponent slot k
+  const NN_ACT_KIND = ["reload", "defense", "bomb", "reflect", "shoot", "shoot", "shoot", "shoot", "mg", "mg", "mg", "mg"];
+  // v2 inputs: fading of older rounds, Defense streak s / (s + 5), round r / (r + 20)
+  const NN2_RECENT_DECAY = 0.93, NN2_STREAK_K = 5.0, NN2_ROUND_K = 20.0;
+
+  /** The public history of one game, as every player can see it (NNTracker / NN2Tracker). */
+  class NNTracker {
+    // empty history for n players
+    constructor(n) {
+      const rows = () => Array.from({ length: n }, () => [0, 0, 0, 0, 0, 0]);
+      this.last = new Array(n).fill("none"); this.streak = new Array(n).fill(0); this.acted = new Array(n).fill(0);
+      this.counts = rows(); this.recent = rows();                         // recent = fading counts, used by v2 only
+      this.hitBy = Array.from({ length: n }, () => new Set()); this.round = 0;
+    }
+    // add one finished round
+    update(playersBefore, acts) {
+      const live = playersBefore.filter((p) => p.alive).map((p) => p.id);
+      const hit = this.last.map(() => new Set());
+      for (const key of Object.keys(acts)) {
+        const pid = Number(key), a = acts[key], k = a.action, j = NN_KINDS.indexOf(k);
+        this.last[pid] = k;
+        this.streak[pid] = k === "defense" ? this.streak[pid] + 1 : 0;
+        this.counts[pid][j] += 1; this.acted[pid] += 1;
+        for (let i = 0; i < 6; i++) this.recent[pid][i] *= NN2_RECENT_DECAY;
+        this.recent[pid][j] += 1;
+        if ((k === "shoot" || k === "mg") && a.target !== null && a.target !== undefined) hit[a.target].add(pid);
+        else if (k === "bomb") for (const t of live) if (t !== pid) hit[t].add(pid);
+      }
+      this.hitBy = hit;
+      this.round += 1;
+    }
+  }
+  // living opponents, most bullets first (ties: seat order after me); slot k of the network = order[k]
+  function nnOppOrder(players, me) {
+    const n = players.length, seat = (p) => (((p.id - me) % n) + n) % n;
+    return players.filter((p) => p.alive && p.id !== me).sort((a, b) => (b.bullets - a.bullets) || (seat(a) - seat(b))).map((p) => p.id);
+  }
+  // the inputs that describe one player: 23 for v1, 29 for v2
+  function nnBlock(p, tr, bc, humanPid, me, v2) {
+    const b = p.bullets, pid = p.id, s = tr.streak[pid];
+    const f = [1, Math.min(b, 12) / 12, +(b === 0), +(b >= 1), +(b >= bc), +(b >= MG_COST), +!!p.has_reflect,
+      v2 ? s / (s + NN2_STREAK_K) : Math.min(s, 5) / 5];
+    for (const k of NN_LAST) f.push(+(tr.last[pid] === k));
+    const a = Math.max(1, tr.acted[pid]);
+    for (const c of tr.counts[pid]) f.push(c / a);
+    if (v2) { const rs = tr.recent[pid].reduce((x, y) => x + y, 0); for (const c of tr.recent[pid]) f.push(rs > 0 ? c / rs : 0); }
+    f.push(+(pid === humanPid));
+    f.push(+(pid === me ? tr.hitBy[me].size > 0 : tr.hitBy[me].has(pid)));   // attacked me last round
+    return f;
+  }
+  /** Turn the position into the network's inputs from player `me`'s view: [124 or 154 numbers, opponent order]. */
+  function nnEncode(players, me, tr, humanPid, v2) {
+    const n = players.length, alive = players.filter((p) => p.alive).length, bc = Math.max(1, alive - 1);
+    const order = nnOppOrder(players, me);
+    const x = nnBlock(players[me], tr, bc, humanPid, me, v2), size = x.length;
+    for (let k = 0; k < 4; k++) x.push(...(k < order.length ? nnBlock(players[order[k]], tr, bc, humanPid, me, v2) : new Array(size).fill(0)));
+    for (let k = 2; k <= 5; k++) x.push(+(Math.min(alive, 5) === k));
+    x.push(+(n === 2), +(n === 3), +(n >= 4), v2 ? tr.round / (tr.round + NN2_ROUND_K) : Math.min(tr.round, 50) / 50, bc / 4);
+    return [x, order];
+  }
+  // which outputs are legal; no Defense / Reflect when every opponent has 0 bullets
+  function nnLegalMask(players, me, order) {
+    const p = players[me], b = p.bullets, bc = Math.max(1, players.filter((q) => q.alive).length - 1);
+    const m = [true, true, b >= bc, !!p.has_reflect];
+    for (let k = 0; k < 4; k++) m.push(k < order.length && b >= 1);
+    for (let k = 0; k < 4; k++) m.push(k < order.length && b >= MG_COST);
+    if (order.every((o) => players[o].bullets === 0)) m[1] = m[3] = false;
+    return m;
+  }
+  // an output number -> action and target
+  function nnDecode(i, order) {
+    const k = NN_ACT_KIND[i];
+    return { action: k, target: k === "shoot" ? order[i - 4] : k === "mg" ? order[i - 8] : null };
+  }
+  /** One network: layers of weights with ReLU between them, then the 12 action scores. */
+  class NNNet {
+    // spec = { layers: [[inputs, outputs, weights, biases], ...] }, the numbers as base64 float32
+    constructor(spec) {
+      const floats = (b64) => {
+        const bin = atob(b64), u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        return new Float32Array(u8.buffer);
+      };
+      this.layers = spec.layers.map(([n, m, w, b]) => ({ n: n, m: m, W: floats(w), b: floats(b) }));
+    }
+    // the 12 action scores for one input vector
+    forward(x) {
+      let h = x;
+      this.layers.forEach((L, li) => {
+        const out = Array.from(L.b);
+        for (let i = 0; i < L.n; i++) { const v = h[i]; if (v !== 0) for (let j = 0, o = i * L.m; j < L.m; j++) out[j] += v * L.W[o + j]; }
+        h = li < this.layers.length - 1 ? out.map((v) => (v > 0 ? v : 0)) : out;
+      });
+      return h;
+    }
+  }
+  // softmax over the legal outputs only
+  function nnMaskedProbs(scores, mask) {
+    let top = -Infinity;
+    scores.forEach((s, i) => { if (mask[i] && s > top) top = s; });
+    const e = scores.map((s, i) => (mask[i] ? Math.exp(s - top) : 0));
+    const sum = e.reduce((a, b) => a + b, 0);
+    return e.map((v) => v / sum);
+  }
+  // draw one output number
+  function nnSample(probs, rng) {
+    const r = rng.random();
+    let acc = 0;
+    for (let i = 0; i < probs.length; i++) { acc += probs[i]; if (r < acc && probs[i] > 0) return i; }
+    return argmaxFirst(probs, (p) => p);
+  }
+  // networks already unpacked
+  const NETS = {};
+  // unpack network "v1" or "v2" on first use
+  function getNet(name) { if (!NETS[name]) NETS[name] = new NNNet(V15.nets[name]); return NETS[name]; }
+
+  /** A bot seat played by a trained network.  Same interface as ThinkingBot; it keeps no memory between games. */
+  class NetBot {
+    // name = "v1" or "v2"
+    constructor(pid, name, rng = null) {
+      this.pid = pid; this.name = name; this.rng = rng || new Rng();
+      this.tr = null; this.last_probs = []; this.last_mix = [];
+    }
+    // this round's action, drawn from the network's probabilities
+    choose(players, roundNo = 0) {
+      if (!this.tr) this.tr = new NNTracker(players.length);
+      const human = players.find((p) => p.human);
+      const [x, order] = nnEncode(players, this.pid, this.tr, human ? human.id : null, this.name === "v2");
+      if (!order.length) return { action: "reload", target: null };
+      const mask = nnLegalMask(players, this.pid, order);
+      const probs = nnMaskedProbs(getNet(this.name).forward(x), mask);
+      const agg = {};
+      probs.forEach((p, i) => { if (p > 0) agg[NN_ACT_KIND[i]] = (agg[NN_ACT_KIND[i]] || 0) + p; });
+      this.last_probs = Object.entries(agg).sort((a, b) => b[1] - a[1]);
+      this.last_mix = [];
+      probs.forEach((p, i) => { if (mask[i]) { const d = nnDecode(i, order); this.last_mix.push([d.action, d.target, p]); } });
+      return nnDecode(nnSample(probs, this.rng), order);
+    }
+    // add the finished round to the public history
+    observe(playersBefore, actions) {
+      if (!this.tr) this.tr = new NNTracker(playersBefore.length);
+      this.tr.update(playersBefore, actions);
     }
   }
 
@@ -806,9 +959,12 @@
   /** Read and write the bots' memory and the game records (the browser's localStorage, or memory in tests). */
   class BotStore {
     // backend = the browser's localStorage, or a MemoryBackend
-    constructor(backend, prefix = "007-v10.2:") {
+    // learns = false: only the records are kept (the neural networks do not learn from games).
+    // The default prefix is still the v10.2 one, so returning visitors keep their games and the bots' memory.
+    constructor(backend, prefix = "007-v10.2:", learns = true) {
       this.b = backend || new MemoryBackend();
       this.prefix = prefix;
+      this.learns = learns;
     }
     // read one stored JSON value
     _get(k) { try { const s = this.b.getItem(this.prefix + k); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
@@ -836,9 +992,11 @@
     saveParams(params) { this._set("params", params); }
     // save a finished game and let every seat that played learn from it
     addGame(rec) {
-      const recs = this.records();
-      recs.push(rec);
+      const recs = this.records(), slim = Object.assign({}, rec);
+      delete slim.mixes;                      // only REPLAY right after the game needs them; the browser's storage is small
+      recs.push(slim);
       this._set("records", recs);
+      if (!this.learns) return;
       for (let slot = 1; slot <= MAX_SLOT; slot++) {
         if (slot < rec.n) { const st = this.load(slot); applyRecord(st, rec); this.save(st); }
       }
@@ -1004,6 +1162,7 @@
     solveMatrixGame, legal2, s2idx, trans2, duelSolution, duelValue,
     bucket, streakBucket, OppMemory, humanRest, applyStreak, situationKey, DecisionStats,
     softmax, sampleIndex, evalState, ThinkingBot,
+    V15, NNTracker, nnEncode, nnLegalMask, nnMaskedProbs, getNet, NetBot,
     newBotState, botStateToJSON, botStateFromJSON, roundActions, applyRecord, makeRecord, applyParams,
     BotStore, MemoryBackend, scorePrediction, scorePayoff, updateParams, retuneAfterGame,
   };

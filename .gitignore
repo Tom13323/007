@@ -1,0 +1,7 @@
+# game records and bot memory stay on your computer
+bot_data_v10/
+play_data/
+docs/tests/cases/
+# keys and Python's cache
+*key*.txt
+__pycache__/

@@ -1,42 +1,47 @@
-# 007 v10.2 — website version
+# 007 v15: website version
 
-The same game as `007-premode-pygame-v10.2.py`, rewritten in JavaScript so it runs in any browser:
-no installation, no Python download, no server. Open `index.html` (double-click it) to play.
+The same game as `007-premode-pygame-v15.py`, rewritten in JavaScript so it runs in any browser: no installation
+and no server. Open `index.html` (double-click it) to play, or go to https://tom13323.github.io/007/.
 
-## How it works
+## Files
 
-Everything runs in the visitor's browser:
+| File | What |
+|---|---|
+| `index.html` | the page |
+| `js/core.js` | rules, solved 2-player game, opponent model, old bot, learning, re-tuning, neural networks |
+| `js/ui.js` | the screens (canvas, 1280 x 720), same layout and controls as the pygame game |
+| `js/v2p.js` | the 676 solved values of the 2-player game (exported) |
+| `js/v15data.js` | the weights of Neural v1 and v2 and the script of the sample game (exported) |
+| `version.json` | fingerprints of the game file and the networks this website was made from |
 
-```
-index.html  ->  js/core.js   rules, solved 2-player game, opponent model, bot, learning, re-tuning
-                js/ui.js     the screens (canvas, 1280 x 720), same layout and controls as the pygame game
-                js/v2p.js    the 676 solved values of the 2-player game, exported from the Python game
-```
+Everything is calculated in the visitor's browser. Game records and the bots' memory are saved in its
+`localStorage`. The old bots learn from each visitor's games; the neural networks do not.
 
-- The bot calculates in the browser (a Hard decision in a 5-player game takes a few milliseconds).
-- Game records and the bots' memory are saved in the browser's `localStorage`, so the bots learn each
-  visitor's habits over their games. After every game the re-tuning runs too, as in the desktop game.
-- Keys are read by their physical position, so an input method (for example Chinese) cannot swallow them.
-- The only difference: QUIT on the game-over screen returns to the title page (a web page cannot close itself).
+Differences from the desktop game:
+
+- QUIT on the game-over screen returns to the title page, because a web page cannot close itself.
+- The title page has a plain background.
+- The probabilities shown in REPLAY are kept only until the next game, because browser storage is small.
 
 ## Same results as the Python game
 
-`js/core.js` is a line-by-line port of the Python game logic. The tests prove it computes the same:
-
 ```
-python tools/export_from_python.py     # writes js/v2p.js and the expected results (tests/cases/)
-node tests/run_tests.js                # compares the JavaScript core with them
+python docs/tools/export_from_python.py    # writes the exported files and the expected results (tests/cases/)
+node docs/tests/run_tests.js               # compares the JavaScript with them
 ```
 
-They compare the rules engine (random rounds and every round of recorded games), the solved 2-player mixes
-for every position, the position scores, every bot decision in recorded games (probabilities and the chosen
-move, with the same test random generator in both languages), the learned memory and the re-tuning.
-Numbers must agree to 1e-9.
+After any change to the game, run both again. `run_tests.js` fails if the game file or a network no longer matches
+`version.json`.
 
-`tests/cases/` contains real game records from `bot_data_v10`: keep it private (it is in `.gitignore`).
+The tests compare the rules engine, the solved 2-player mixes for every position, the position scores, every
+decision of the old bot and of both networks in recorded games, the learned memory and the re-tuning. Numbers must
+agree to 1e-9. For the networks it is 1e-4, because Python calculates them with 32-bit numbers.
+
+`tests/cases/` contains real game records and stays private (it is in `.gitignore`). Without it, only the checks of
+`version.json` and the sample game run. `export_from_python.py --site-only` works without game records.
 
 ## Test options
 
-Add them to the address, e.g. `index.html?autoplay=1&fast=1`: `autoplay=1` (a scripted player),
-`fast=1`, `skiptutorial=1`, `storage=memory` (save nothing), `mode=1|2|4`, `difficulty=easy|normal|hard`,
+Add them to the address, for example `index.html?autoplay=1&fast=1`: `autoplay=1` (a scripted player), `fast=1`,
+`skiptutorial=1`, `storage=memory` (save nothing), `mode=1|2|4`, `difficulty=easy|normal|hard|neural|neural2`,
 `timer=3|5|10`, `seed=N`, `page=2`, `mouse=x,y`, `timerframes=1` and `hold=gameover` (for headless screenshots).

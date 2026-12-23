@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<!-- 007 v10.2 website: open this file to play.  The game is drawn on the canvas by js/ui.js;
-     js/core.js holds the rules and the bot, js/v2p.js the solved 2-player values. -->
+<!-- 007 v15 website: open this file to play.  The game is drawn on the canvas by js/ui.js; js/core.js holds the
+     rules and the bots, js/v2p.js the solved 2-player values, js/v15data.js the two networks and the sample game.
+     The ?v= number makes browsers load the new files instead of cached v10.2 ones. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -16,8 +17,9 @@
 <body>
   <canvas id="game" width="1280" height="720" aria-label="007 game"></canvas>
   <noscript>007 needs JavaScript to run.</noscript>
-  <script src="js/v2p.js"></script>
-  <script src="js/core.js"></script>
-  <script src="js/ui.js"></script>
+  <script src="js/v2p.js?v=15"></script>
+  <script src="js/v15data.js?v=15"></script>
+  <script src="js/core.js?v=15"></script>
+  <script src="js/ui.js?v=15"></script>
 </body>
 </html>

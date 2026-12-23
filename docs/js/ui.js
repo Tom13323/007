@@ -1,9 +1,9 @@
 /*
- * 007 v10.2 website - the screens: the pygame interface of 007-premode-pygame-v10.2.py redrawn on a
+ * 007 v15 website - the screens: the pygame interface of 007-premode-pygame-v15.py redrawn on a
  * 1280 x 720 <canvas>, with the same layout, colours, timings and controls.  Each screen is an async
  * function that waits for the next frame with `await frame()` (pygame's clock.tick + display.flip).
  * Test options in the address: autoplay=1, fast=1, skiptutorial=1, games=N, mode=1|2|4,
- * difficulty=easy|normal|hard, timer=3|5|10, seed=N, storage=memory, mouse=x,y, page=2, timerframes=1,
+ * difficulty=easy|normal|hard|neural|neural2, timer=3|5|10, seed=N, storage=memory, mouse=x,y, page=2, timerframes=1,
  * hold=gameover (see README.md).
  */
 (function () {
@@ -287,6 +287,11 @@
     cfg: {}, log: [], insight: {}, nextInsight: {}, botNames: new Map(), showP: false, pbtnShown: false,
     inMatch: false, btnShown: false, paused: 0.0, store: null, stats: C.BotStore.summary([]), replaying: false,
     secretRect: null, secretFound: false, roundNo: 0,
+    nnStore: null, nn2Store: null,                       // records of the games against Neural v1 / v2
+    statsOld: null, statsNn: null, statsNn2: null,       // games played against each kind of bot
+    lastMixes: null,                                     // every bot's probabilities of every round of the last match
+    replayMix: null,                                     // the ones of the round REPLAY is showing
+    revealNote: null,                                    // extra line under the round result (sample game)
   };
   // the MENU button and the SHOW P strip
   const MENU_BTN = new Rect(W - 134, 56, 110, 32);
@@ -716,6 +721,50 @@
       }
     }
   }
+  // REPLAY: centre of the result text and the "next round" line; the probability cards at the bottom
+  const REPLAY_MSG_X = 1080, REPLAY_Y = 542, REPLAY_H = 172;
+  /** REPLAY: one card per bot with this round's probabilities, and for Shoot / Machine Gun the part of each target. */
+  function drawReplayMix(players, acts) {
+    const names = {};
+    for (const p of players) names[p.id] = p.name;
+    const seats = players.filter((p) => !p.human), gap = 10;
+    const w = Math.min(420, Math.floor((W - 32 - gap * (seats.length - 1)) / seats.length));
+    const x0 = Math.floor((W - seats.length * w - gap * (seats.length - 1)) / 2);
+    const faint = [85, 88, 110], width = (s) => measure("tiny", s).w;
+    seats.forEach((p, k) => {
+      const card = new Rect(x0 + k * (w + gap), REPLAY_Y, w, REPLAY_H), x = card.x + 12, y = card.y + 8;
+      rrect(g, card, C_PANEL, 14);
+      text("small", p.name, [x, y], p.alive ? avatarColor(p) : C_MUTED);
+      const mix = ctx.replayMix[p.id];
+      if (!p.alive || !mix) { text("tiny", p.alive ? "no probabilities saved" : "eliminated", [x, y + 30], C_MUTED); return; }
+      const did = acts[p.id] || {}, total = {};
+      for (const [a, , q] of mix) total[a] = (total[a] || 0) + q;
+      // draw 'label  12.3%' (no value = '-'), boxed when it is the bot's move; returns its width
+      const item = (label, q, ax, ay, col, chosen, space = "  ") => {
+        const tw = width(label + space), val = q === undefined ? "-" : `${(q * 100).toFixed(1)}%`, full = tw + width(val);
+        if (chosen) { const box = new Rect(ax - 5, ay - 1, full + 10, 22); rrect(g, box, [52, 60, 112], 6); rrect(g, box, col, 6, 1); }
+        text("tiny", label, [ax, ay], q === undefined ? faint : col);
+        text("tiny", val, [ax + tw, ay], q === undefined ? faint : C_TEXT);
+        return full;
+      };
+      text("tiny", "highlighted = its move", [card.right - 12, y + 3], C_MUTED, "topright");
+      ["reload", "defense", "bomb", "reflect"].forEach((a, i) => {
+        item(ACT_NAME[a], total[a], x + Math.floor((i % 2) * (w - 16) / 2), y + 25 + Math.floor(i / 2) * 22, ACT_COLOR[a], did.action === a);
+      });
+      ["shoot", "mg"].forEach((a, i) => {
+        const ay = y + 69 + i * 44;
+        item(ACT_NAME[a], total[a], x, ay, ACT_COLOR[a], false);
+        let parts = mix.filter((e) => e[0] === a).sort((e, f) => e[1] - f[1]).map(([, t, q]) => [names[t], t, q]);
+        let space = "  ", step = 12;
+        if (parts.reduce((s, [nm, , q]) => s + width(`${nm}  ${(q * 100).toFixed(1)}%`) + 12, 0) > w - 24) {
+          parts = parts.map(([nm, t, q]) => [nm.replace("Bot ", "B"), t, q]);      // four targets: "Bot 3" -> "B3"
+          space = " "; step = 8;
+        }
+        let ax = x + 6;
+        for (const [nm, t, q] of parts) ax += item(nm, q, ax, ay + 22, avatarColor({ id: t }), did.action === a && did.target === t, space) + step;
+      });
+    });
+  }
   /** Animate one round.  Space / Enter jumps to the end; with waitClick it then waits for one more press. */
   async function playReveal(before, outcome, viewerId, waitClick) {
     const pos = layout(before, viewerId), acts = outcome.actions;
@@ -752,10 +801,18 @@
       drawTable(before, pos, { aliveVis: aliveVis, bubbles: bubbles, tnow: t, shake: shake, bulletsVis: bulletsVis });
       drawSched(sched, t);
       drawLog();
+      if (ctx.replayMix) drawReplayMix(before, acts);
       if (t >= bannerT) {
         const died = outcome.deaths.map((p) => names[p]);
         const a = Math.trunc(255 * Math.min(1, (t - bannerT) / 0.25));
-        text("big", died.length ? elimText(died) : "Nobody died", [W / 2, 580], died.length ? C_RED : C_GREEN, "center", true, a);
+        const msg = died.length ? elimText(died) : "Nobody died", col = died.length ? C_RED : C_GREEN;
+        if (!ctx.replayMix) {
+          text("big", msg, [W / 2, 580], col, "center", true, a);
+          if (ctx.revealNote) text("med", ctx.revealNote, [W / 2, 628], C_BLUE, "center", true, a);
+        } else {                                                // REPLAY: beside "You", above the probabilities
+          const rows = wrap("med", msg, 330);
+          rows.forEach((ln, i) => text("med", ln, [REPLAY_MSG_X, 436 - 34 * (rows.length - 1 - i)], col, "center", true, a));
+        }
       }
       if (t >= total) {
         if (waitClick) {
@@ -777,6 +834,10 @@
     const bots = new Map();
     if (!hot) {
       for (const p of players.slice(1)) {
+        if (isNeural(cfg.difficulty)) {                          // every seat played by the chosen network
+          bots.set(p.id, new C.NetBot(p.id, cfg.difficulty === "neural2" ? "v2" : "v1", OPTS.seed === null ? null : new C.Rng(OPTS.seed + p.id)));
+          continue;
+        }
         const samples = n <= 3 ? null : Math.max(60, Math.floor(C.LEVELS[cfg.difficulty].samples * 3 / 4));
         bots.set(p.id, new C.ThinkingBot(p.id, cfg.difficulty, OPTS.seed === null ? new C.Rng() : new C.Rng(OPTS.seed + p.id),
           samples, ctx.store.load(p.id)));                       // this bot's saved memory
@@ -786,7 +847,7 @@
     ctx.insight = {};
     ctx.botNames = new Map(Array.from(bots.keys(), (pid) => [pid, players[pid].name]));
     let roundNo = 1;
-    const history = [];
+    const history = [], mixes = [];                             // mixes = every bot's probabilities each round, for REPLAY
     ctx.inMatch = true;
     while (C.alivePlayers(players).length > 1) {
       ctx.roundNo = roundNo;
@@ -794,6 +855,9 @@
       const actions = {};
       for (const [pid, b] of bots) if (players[pid].alive) actions[pid] = b.choose(pub, roundNo);
       if (bots.size) { ctx.nextInsight = {}; for (const [pid, b] of bots) if (pid in actions) ctx.nextInsight[pid] = b.last_probs.slice(); }
+      const mix = {};
+      for (const [pid, b] of bots) if (pid in actions) mix[pid] = b.last_mix.map(([a, t, p]) => [a, t, Number(p.toFixed(4))]);
+      mixes.push(mix);
       for (const h of players.filter((p) => p.alive && p.human)) {
         if (hot) await passScreen(h.name, avatarColor(h));
         actions[h.id] = await humanTurn(h, players, roundNo, hot);
@@ -808,11 +872,13 @@
     }
     ctx.inMatch = false;
     ctx.botNames = new Map();
+    ctx.lastMixes = bots.size ? mixes : null;
     return [players, roundNo - 1, history];
   }
   // wait for one press at the end of a replayed round
   async function waitNext() {
-    text("body", "Click or press Space for the next round", [W / 2, 640], C_GOLD, "midtop");
+    if (!ctx.replayMix) text("body", "Click or press Space for the next round", [W / 2, 640], C_GOLD, "midtop");
+    else text("small", "Click or press Space for the next round", [REPLAY_MSG_X, 462], C_GOLD, "midtop");
     const t0 = now();
     while (true) {
       await frame();
@@ -832,6 +898,7 @@
     try {
       for (let r = 0; r < rec.rounds.length; r++) {
         ctx.roundNo = r + 1;
+        ctx.replayMix = (rec.mixes && rec.mixes[r]) || null;
         const outcome = C.resolveRound(players, C.roundActions(rec.rounds[r]));
         const end = buildSchedule(layout(players, 0), outcome.actions, outcome)[2];
         const full = (end + 0.15 + 0.9) / speed();
@@ -841,15 +908,16 @@
         players = outcome.players;
       }
     } catch (err) { if (!(err instanceof ReplayStop)) throw err; }
-    finally { ctx.cfg = oldCfg; ctx.inMatch = oldIn; ctx.replaying = false; }
+    finally { ctx.cfg = oldCfg; ctx.inMatch = oldIn; ctx.replaying = false; ctx.replayMix = null; }
   }
   // one-line summary of the recorded games
   function statsLine(stats) {
     if (!stats.games) return "No games recorded yet - your first one is about to be saved.";
     return `Games played: ${stats.games}   |   you won ${stats.wins}   bots won ${stats.losses}   draws ${stats.draws}`;
   }
-  // result screen; returns 'replay', 'again', 'menu' or 'quit'
-  async function gameOver(players, rounds, rec) {
+  // result screen; returns 'replay', 'again', 'menu' or 'quit'.  After the sample game there are no buttons:
+  // the result is shown for a few seconds (or until a press) and it returns 'menu'.
+  async function gameOver(players, rounds, rec, sample = false) {
     const live = C.alivePlayers(players);
     let msg, col;
     if (live.length === 1) {
@@ -866,7 +934,9 @@
     while (true) {
       await frame();
       const t = now() - t0;
+      if (sample && t >= C.V15.sample.winSeconds) return "menu";
       for (const e of await pumpEvents()) {
+        if (sample) { if (t > 0.6 && (e.type === "MOUSEBUTTONDOWN" || e.type === "KEYDOWN")) return "menu"; continue; }
         if (e.type === "MOUSEBUTTONDOWN" && e.button === 1) {
           if (rec && bReplay.collidepoint(e.pos)) return "replay";
           if (bAgain.collidepoint(e.pos)) return "again";
@@ -884,17 +954,100 @@
       glow(g, [W / 2, 380], Math.trunc(240 * sc) + 10, col, 70);
       text("title", msg, [W / 2, 380], col, "center", true, Math.trunc(255 * sc));
       text("body", `Match lasted ${rounds} round${rounds !== 1 ? "s" : ""}.`, [W / 2, 450], C_MUTED, "center");
-      if (!ctx.cfg.hotseat) {
+      if (!ctx.cfg.hotseat && !sample) {
         text("small", rec ? `Saved as game #${rec.id} - the bots have learned from it.` : "This game could not be saved.", [W / 2, 482], C_MUTED, "center");
         text("small", statsLine(ctx.stats), [W / 2, 510], C_GOLD, "center");
       }
       for (const [r, label, c, show] of [[bReplay, "REPLAY (R)", C_PURPLE, !!rec], [bAgain, "AGAIN", C_GREEN, true],
         [bMenu, "MENU", C_BLUE, true], [bQuit, "QUIT", C_RED, true]]) {
-        if (!show) continue;
+        if (!show || sample) continue;
         rrect(g, r, [28, 33, 68], 16); rrect(g, r, c, 16, 3);
         text("med", label, r.center, c, "center");
       }
     }
+  }
+
+  // ============================================================== sample game (scripted teaching game)
+  /** Turn the drawn frame grey except for a circle that keeps its normal brightness. */
+  function spotlight(cx, cy, radius) {
+    const snap = document.createElement("canvas");
+    snap.width = canvas.width; snap.height = canvas.height;
+    snap.getContext("2d").drawImage(canvas, 0, 0);
+    g.save();
+    g.globalCompositeOperation = "saturation"; g.fillStyle = "rgb(128,128,128)"; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = "multiply"; g.fillStyle = "rgb(120,120,120)"; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = "lighter"; g.fillStyle = "rgb(22,22,22)"; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = "source-over";
+    g.beginPath(); g.arc(cx, cy, radius, 0, Math.PI * 2); g.clip();
+    g.drawImage(snap, 0, 0, W, H);
+    g.restore();
+    circle(g, [255, 255, 255], cx, cy, radius, 2);
+  }
+  // white arrow that ends at (x, tipY), pointing down or up, with white text beside it
+  function hintArrow(x, tipY, down, hint, t) {
+    const white = [255, 255, 255], d = down ? -1 : 1, y = tipY + d * Math.trunc(4 + 4 * Math.sin(t * 5));
+    line(g, white, [x, y + d * 14], [x, y + d * 50], 7);
+    polygon(g, white, [[x, y], [x - 14, y + d * 20], [x + 14, y + d * 20]]);
+    const right = !down || !(x > 400 && x < 830);               // text on the side that does not cover "You"
+    const rows = wrap("med", hint, (right ? W - x : x) - 50);
+    rows.forEach((ln, i) => text("med", ln, [x + (right ? 28 : -28), tipY + (down ? -7 : 32) + (i - (down ? rows.length - 1 : 0)) * 34],
+      white, right ? "midleft" : "midright", true));
+  }
+  // wait until the player makes the one move the sample game asks for; the timer stands at 10
+  async function sampleTurn(players, roundNo, action, target, hint) {
+    const me = players[0], pos = layout(players, 0), btn = buttonRects()[action], t0 = now();
+    let picking = false;                                        // true = the action is chosen, now the target
+    while (true) {
+      await frame();
+      const tn = now();
+      for (const e of await pumpEvents()) {
+        const click = e.type === "MOUSEBUTTONDOWN" && e.button === 1 ? e.pos : null;
+        if (picking) {
+          const [x, y] = pos[target];
+          if ((click && (click[0] - x) ** 2 + (click[1] - y) ** 2 <= (AV_R + 16) ** 2) || isKey(e, "1")) return;
+        } else if ((click && btn.collidepoint(click)) || isKey(e, ACT_KEY[action].toLowerCase())) {
+          if (target === null) return;
+          picking = true;
+        }
+      }
+      drawHeader(roundNo, ctx.cfg.label);
+      g.fillStyle = rgb(C_GREEN); g.fillRect(0, 0, W, 10);
+      text("title", String(ctx.cfg.timer), [W / 2, 50], C_TEXT, "midtop", true);
+      drawTable(players, pos, { rings: picking ? { [target]: C_BLUE } : null, tnow: tn, badges: picking ? { [target]: "1" } : null });
+      drawLog();
+      drawButtons(me, players, null, picking ? action : null);
+      if (picking) {
+        const x = Math.trunc(pos[target][0]), y = Math.trunc(pos[target][1]) + 14;
+        spotlight(x, y, 104);
+        hintArrow(x, y + 112, false, C.V15.sample.targetHint, tn - t0);
+      } else {
+        spotlight(btn.centerx, btn.centery, 114);
+        hintArrow(btn.centerx, btn.centery - 120, true, hint, tn - t0);
+      }
+    }
+  }
+  /** Play the scripted teaching game: real rules and animation, fixed moves, nothing recorded.  < MENU leaves it. */
+  async function sampleGame() {
+    const oldCfg = ctx.cfg, rounds = C.V15.sample.rounds;
+    ctx.cfg = { label: "SAMPLE GAME  |  1 vs 4 Bots  |  Space = skip", timer: 10, hotseat: false, opponents: 4 };
+    ctx.log = [["Everyone starts with 0 bullets and one Reflect charge.", C_MUTED], ["Reload is risky: anyone who attacks you kills you.", C_MUTED]];
+    ctx.insight = {}; ctx.botNames = new Map();
+    let players = [0, 1, 2, 3, 4].map((i) => C.makePlayer(i, i === 0 ? "You" : `Bot ${i}`, i === 0));
+    ctx.inMatch = true;
+    try {
+      for (let r = 0; r < rounds.length; r++) {
+        ctx.roundNo = r + 1;
+        const { moves, hint, note } = rounds[r];
+        await sampleTurn(players, r + 1, moves[0].action, moves[0].target, hint);
+        const outcome = C.resolveRound(players, moves);
+        ctx.revealNote = note;
+        await playReveal(players, outcome, 0, false);
+        players = outcome.players;
+      }
+      ctx.inMatch = false;
+      await gameOver(players, rounds.length, null, true);
+    } catch (err) { if (!(err instanceof ReturnToMenu)) throw err; }
+    finally { ctx.inMatch = false; ctx.revealNote = null; ctx.cfg = oldCfg; ctx.log = []; }
   }
 
   // ============================================================== tutorial (title page + Instruction page)
@@ -962,14 +1115,16 @@
   // the two introduction pages (title page, Instruction page with hover demos)
   async function tutorial(startPage = 0) {
     let page = startPage;
-    const bNext = new Rect(W / 2 + 20, H - 100, 260, 64), bBack = new Rect(W / 2 - 280, H - 100, 260, 64), bSkip = new Rect(W - 170, 20, 150, 44);
+    const bNext = new Rect(W / 2 + 20, H - 100, 260, 64), bBack = new Rect(W / 2 - 280, H - 100, 260, 64), bSkip = new Rect(W - 170, 20, 150, 44);   // SKIP: title page only
+    const bSample = new Rect(bNext.x, bNext.y - 54, bNext.w, 46);                       // Instruction page only, above Next
     let last = now(), demoA = null, demoT0 = 0;
     while (true) {
       await frame();
       for (const e of await pumpEvents()) {
         if (e.type === "MOUSEBUTTONDOWN" && e.button === 1) {
-          if (bSkip.collidepoint(e.pos)) return;
-          if (TUTORIAL[page][0] === "Instruction" && ctx.secretRect && ctx.secretRect.collidepoint(e.pos)) ctx.secretFound = true;
+          if (page === 0 && bSkip.collidepoint(e.pos)) return;
+          if (page === 1 && bSample.collidepoint(e.pos)) { await sampleGame(); return; }       // then the setup screen
+          if (TUTORIAL[page][0] === "Instruction" && ctx.secretRect && ctx.secretRect.collidepoint(e.pos)) ctx.secretFound = !ctx.secretFound;
           if (bNext.collidepoint(e.pos)) { if (page === TUTORIAL.length - 1) return; page++; }
           if (bBack.collidepoint(e.pos) && page > 0) page--;
         }
@@ -1000,7 +1155,7 @@
           wrap("body", desc, r.right - (r.x + 92) - 16).forEach((wl, j) => text("body", wl, [r.x + 92, r.y + 58 + j * 26], C_TEXT));
         }));
         text("body", "Note: bullet cancellation!      MG-MG: TIE!", [W / 2, 488], C_GOLD, "midtop");
-        ctx.secretRect = new Rect(W / 2 - 300, 524, 600, 36);                 // hidden note: appears when clicked
+        ctx.secretRect = new Rect(W / 2 - 300, 524, 600, 36);                 // hidden note: a click shows / hides it
         text("body", "Press here ->", [W / 2 - 150, 528], C_MUTED, "topright");
         if (ctx.secretFound) text("body", "Machine gun vs. Shoot: TIE!", [W / 2, 528], C_GOLD, "midtop");
         let hov = null;
@@ -1008,13 +1163,14 @@
         if (hov !== demoA) { demoA = hov; demoT0 = now(); }
         if (demoA) {
           const r = cards[demoA], panel = new Rect(0, 0, 520, 250);
-          panel.y = Math.min(Math.max(r.y - 20, 100), H - 120 - 250);
+          panel.y = Math.min(Math.max(r.y - 20, 100), bSample.y - 10 - 250);
           panel.x = r.x < W / 2 ? 50 + 600 + 30 : 50 + 30;                    // over the other column
           drawActionDemo(demoA, panel, now() - demoT0);
         }
       }
-      text("tiny", `${page + 1} / ${TUTORIAL.length}`, [W / 2, H - 24], C_MUTED, "midtop");
-      for (const [r, label, c, show] of [[bNext, page === 0 ? "Instruction" : "Next", C_GOLD, true], [bBack, "BACK", C_BLUE, page > 0], [bSkip, "SKIP", C_MUTED, true]]) {
+      if (page === 0) text("tiny", `${page + 1} / ${TUTORIAL.length}`, [W / 2, H - 24], C_MUTED, "midtop");
+      for (const [r, label, c, show] of [[bNext, page === 0 ? "Instruction" : "Next", C_GOLD, true], [bBack, "BACK", C_BLUE, page > 0], [bSkip, "SKIP", C_MUTED, page === 0],
+        [bSample, "Sample game", C_GREEN, page > 0]]) {
         if (!show) continue;
         rrect(g, r, [28, 33, 68], 16); rrect(g, r, c, 16, 3);
         text("med", label, r.center, c, "center");
@@ -1023,16 +1179,22 @@
   }
 
   // ============================================================== game setup
+  const DIFF_LABEL = { easy: "Easy", normal: "Normal", hard: "Hard", neural: "Neural v1", neural2: "Neural v2" };
+  // is this difficulty one of the two networks
+  const isNeural = (d) => d === "neural" || d === "neural2";
+  // the record summary of the chosen kind of bot
+  const modeStats = (cfg) => (cfg.difficulty === "neural" ? ctx.statsNn : cfg.difficulty === "neural2" ? ctx.statsNn2 : ctx.statsOld);
   async function menu(cfg) {
     cfg.opponents = 4;                                         // Game Setup always opens on 1 vs 4 Bots
     const cards = [[1, "1 vs 1 Bot", "1H1B - a duel against the solved-game bot"], [2, "1 vs 2 Bots", "1H2B - three-way survival"],
       [4, "1 vs 4 Bots", "1H4B - five-player free-for-all"]];
     const cardRects = [0, 1, 2].map((i) => new Rect(70 + i * 380, 130, 360, 150));
-    const diffs = ["easy", "normal", "hard"], diffRects = [0, 1, 2].map((i) => new Rect(70 + i * 170, 360, 150, 54));
+    const diffs = ["easy", "normal", "hard", "neural", "neural2"], diffRects = diffs.map((d, i) => new Rect(70 + i * 126, 360, 116, 54));
     const timers = [3, 5, 10], timerRects = [0, 1, 2].map((i) => new Rect(720 + i * 130, 360, 110, 54));
     const hotRect = new Rect(70, 480, 230, 56), startRect = new Rect(W / 2 - 140, 600, 280, 76), helpRect = new Rect(70, 610, 200, 56);
-    const diffDesc = { easy: "Makes deliberate mistakes. A good first opponent.", normal: "Plays near-optimal and slowly learns your habits.",
-      hard: "Near-optimal and ruthlessly exploits your habits." };
+    const diffDesc = { easy: "More randomness.", normal: "Plays near-optimal and slowly learns your habits.",
+      hard: "Near-optimal and exploits habits.", neural: "Neural network v1 (trained 2026-11-13). It does not learn from new games.",
+      neural2: "Neural network v2 (trained 2026-12-19), also uses the machine gun. It does not learn from new games." };
     const t0 = now();
     while (true) {
       await frame();
@@ -1051,7 +1213,8 @@
       fillScreen(C_BG);
       text("big", "GAME SETUP", [W / 2, 40], C_GOLD, "midtop", true);
       cardRects.forEach((r, ci) => {
-        const [n, name, desc] = cards[ci], sel = cfg.opponents === n;
+        const [n, name, desc0] = cards[ci], sel = cfg.opponents === n;
+        const desc = n === 1 && isNeural(cfg.difficulty) ? "1H1B - a duel against the neural network" : desc0;
         rrect(g, r, sel ? C_PANEL2 : C_PANEL, 18);
         rrect(g, r, sel ? C_GOLD : [60, 66, 110], 18, sel ? 4 : 2);
         for (let i = 0; i <= n; i++) circle(g, i ? AVATAR_COLORS[i % 5] : [70, 175, 255], Math.trunc(r.centerx + (i - n / 2) * 46), r.y + 44, 17);
@@ -1062,7 +1225,10 @@
       diffRects.forEach((r, i) => {
         const sel = cfg.difficulty === diffs[i];
         rrect(g, r, sel ? C_PANEL2 : C_PANEL, 14); rrect(g, r, sel ? C_GREEN : [60, 66, 110], 14, sel ? 3 : 2);
-        text("body", diffs[i].toUpperCase(), r.center, C_TEXT, "center");
+        if (isNeural(diffs[i])) {                                // name on two lines: NEURAL / v1 or v2
+          text("small", "NEURAL", [r.centerx, r.centery - 11], C_TEXT, "center");
+          text("small", diffs[i] === "neural" ? "v1" : "v2", [r.centerx, r.centery + 11], C_TEXT, "center");
+        } else text("body", diffs[i].toUpperCase(), r.center, C_TEXT, "center");
       });
       text("small", diffDesc[cfg.difficulty], [70, 428], C_MUTED);
       text("body", "Round timer", [720, 322], C_MUTED);
@@ -1075,7 +1241,7 @@
       rrect(g, hotRect, on ? [90, 36, 46] : C_PANEL, 14); rrect(g, hotRect, on ? C_RED : [60, 66, 110], 14, 3);
       text("body", "Testing mode", hotRect.center, C_TEXT, "center");                 // red = ON
       text("bodyb", "press SPACE to skip the animation of the round", [hotRect.right + 28, hotRect.centery], C_TEXT, "midleft");
-      text("body", statsLine(ctx.stats), [W / 2, 552], C_GOLD, "midtop");
+      text("body", statsLine(modeStats(cfg)), [W / 2, 552], C_GOLD, "midtop");
       rrect(g, helpRect, C_PANEL, 14); rrect(g, helpRect, C_BLUE, 14, 2);
       text("body", "HOW TO PLAY", helpRect.center, C_BLUE, "center");
       rrect(g, startRect, [40, 60, 40], 18); rrect(g, startRect, C_GREEN, 18, 4);
@@ -1101,17 +1267,24 @@
   async function main() {
     let backend = null;
     if (OPTS.storage !== "memory") { try { localStorage.setItem("007-test", "1"); localStorage.removeItem("007-test"); backend = localStorage; } catch (e) { backend = null; } }
-    ctx.store = new C.BotStore(backend || new C.MemoryBackend());
+    backend = backend || new C.MemoryBackend();
+    ctx.store = new C.BotStore(backend);
+    ctx.nnStore = new C.BotStore(backend, "007-neural-v1:", false);      // the networks do not learn: records only
+    ctx.nn2Store = new C.BotStore(backend, "007-neural-v2:", false);
     C.applyParams(ctx.store.loadParams());
-    ctx.stats = C.BotStore.summary(ctx.store.records());
+    ctx.statsOld = C.BotStore.summary(ctx.store.records());
+    ctx.statsNn = C.BotStore.summary(ctx.nnStore.records());
+    ctx.statsNn2 = C.BotStore.summary(ctx.nn2Store.records());
     let cfg = { opponents: OPTS.mode, difficulty: OPTS.difficulty, timer: OPTS.timer, hotseat: false };
     let games = 0;
     if (!OPTS.skipTutorial) await tutorial(Math.max(0, Math.min(1, Number(Q.get("page") || 1) - 1)));
     while (true) {
       cfg = await menu(cfg);
       while (true) {
+        const store = cfg.difficulty === "neural2" ? ctx.nn2Store : cfg.difficulty === "neural" ? ctx.nnStore : ctx.store;
+        ctx.stats = modeStats(cfg);
         ctx.cfg = Object.assign({}, cfg);
-        ctx.cfg.label = `${cfg.hotseat ? "Testing mode" : `1 vs ${cfg.opponents} Bot${cfg.opponents > 1 ? "s" : ""}`}  |  ${title(cfg.difficulty)}  |  ${cfg.timer}s`
+        ctx.cfg.label = `${cfg.hotseat ? "Testing mode" : `1 vs ${cfg.opponents} Bot${cfg.opponents > 1 ? "s" : ""}`}  |  ${DIFF_LABEL[cfg.difficulty]}  |  ${cfg.timer}s`
           + (cfg.hotseat ? "" : `  |  game #${ctx.stats.games + 1}`) + "  |  Space = skip";
         if (retuneDone) { retuneDone = false; C.applyParams(ctx.store.loadParams()); }
         let res;
@@ -1122,10 +1295,14 @@
         let rec = null;
         if (!cfg.hotseat) {
           const live = C.alivePlayers(players);
-          rec = C.makeRecord(ctx.store.nextId(), cfg, players.length, history, live.length === 1 ? live[0].id : null);
-          try { ctx.store.addGame(rec); } catch (err) { console.warn("[007] could not save the game:", err); rec = null; }
-          retuneSoon();
-          ctx.stats = C.BotStore.summary(ctx.store.records());
+          rec = C.makeRecord(store.nextId(), cfg, players.length, history, live.length === 1 ? live[0].id : null);
+          if (ctx.lastMixes) rec.mixes = ctx.lastMixes;          // every bot's probabilities of every round (REPLAY)
+          try { store.addGame(rec); } catch (err) { console.warn("[007] could not save the game:", err); rec = null; }
+          const sum = C.BotStore.summary(store.records());
+          if (cfg.difficulty === "neural2") ctx.statsNn2 = sum;
+          else if (cfg.difficulty === "neural") ctx.statsNn = sum;
+          else { retuneSoon(); ctx.statsOld = sum; }
+          ctx.stats = modeStats(cfg);
         }
         if (OPTS.games && games >= OPTS.games) { window.__done = true; return; }
         let choice = await gameOver(players, rounds, rec);

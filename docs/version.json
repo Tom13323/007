@@ -1,0 +1,15 @@
+{
+  "website": "v15",
+  "game": "007-premode-pygame-v15.py",
+  "game_sha256": "1116b5a0ca9261e4bd97a68e49bac9e04b12aea2fdcffe9627fa0397b72e5bb2",
+  "networks": {
+    "v1": {
+      "file": "REINFORCED_BOT/models/reinforced_bot.npz",
+      "sha256": "6370133216dc17e751660042179a7851fc1c9dfa4c8e0056f02968202146cc9a"
+    },
+    "v2": {
+      "file": "REINFORCED_BOT/v2/models/reinforced_bot_v2.npz",
+      "sha256": "bfd11322aa16587fefffbf05ea92c29ae01c9e602bb9606e8fbd585fe86fd482"
+    }
+  }
+}

@@ -1,17 +1,20 @@
 /*
  * Checks that js/core.js computes exactly what the Python game computes.
  *
- *     node tests/run_tests.js
+ *     node tests/run_tests.js [folder with the test cases]
  *
  * The expected results in tests/cases/ come from tools/export_from_python.py (run that first).
  * Numbers must agree to 1e-9; names, orders, chosen actions and targets must agree exactly.
+ * The networks run with float32 numbers in Python and doubles here, so their probabilities must agree to 1e-4.
+ * Without test cases only the checks that need no recorded games run (website tied to the game, sample game).
  */
 "use strict";
 const path = require("path");
 const fs = require("fs");
 const C = require(path.join(__dirname, "..", "js", "core.js"));
 
-const CASES = path.join(__dirname, "cases");
+const crypto = require("crypto");
+const CASES = process.argv[2] || path.join(__dirname, "cases");
 // read one file of expected results
 const load = (name) => JSON.parse(fs.readFileSync(path.join(CASES, name), "utf8"));
 const TOL = 1e-9;
@@ -48,6 +51,34 @@ function report(name, n, errs) {
 // number keys -> string keys, like Python's json
 const json = (x) => JSON.parse(JSON.stringify(x));       // number keys -> string keys, like Python's json
 
+// 0. the website belongs to the game and the networks in this repository
+{
+  const site = path.join(__dirname, ".."), repo = path.join(site, ".."), errs = [];
+  const v = JSON.parse(fs.readFileSync(path.join(site, "version.json"), "utf8"));
+  const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
+  const game = fs.readFileSync(path.join(repo, v.game)).toString("latin1").replace(/\r\n/g, "\n");
+  if (sha(Buffer.from(game, "latin1")) !== v.game_sha256) errs.push(`${v.game} has changed: run tools/export_from_python.py again`);
+  for (const n of Object.values(v.networks)) if (sha(fs.readFileSync(path.join(repo, n.file))) !== n.sha256) errs.push(`${n.file} has changed`);
+  report(`version.json matches ${v.game} and the networks`, 3, errs);
+}
+// 0b. sample game: every scripted move is legal and the player wins
+{
+  const errs = [], dead = [];
+  let ps = [0, 1, 2, 3, 4].map((i) => C.makePlayer(i, "P" + i, i === 0));
+  for (const r of C.V15.sample.rounds) {
+    const out = C.resolveRound(ps, r.moves);
+    const d = diff(json(out.actions), r.moves, "sample move");
+    if (d) errs.push(d);
+    dead.push(out.deaths);
+    ps = out.players;
+  }
+  if (JSON.stringify(dead) !== "[[],[1],[4],[3],[2]]") errs.push("deaths " + JSON.stringify(dead));
+  report("sample game script (rounds)", dead.length, errs);
+}
+if (!fs.existsSync(CASES)) {
+  console.log("no test cases in " + CASES + ": the other checks are skipped");
+  process.exit(failures ? 1 : 0);
+}
 // 1. random generator
 {
   const c = load("rng.json"), r = new C.Rng(c.seed), errs = [];
@@ -111,7 +142,7 @@ const json = (x) => JSON.parse(JSON.stringify(x));       // number keys -> strin
         if (players[pid].alive) {
           const ch = b.choose(pub, r + 1);
           const exp = g.decisions[k++];
-          const d = diff([r + 1, pid, b.last_probs, ch.action, ch.target], exp, `game ${gi} (${g.difficulty}, ${rec.n}p) round ${r + 1} bot ${pid}`);
+          const d = diff([r + 1, pid, b.last_probs, ch.action, ch.target, b.last_mix], exp, `game ${gi} (${g.difficulty}, ${rec.n}p) round ${r + 1} bot ${pid}`);
           if (d) errs.push(d);
           n++;
         }
@@ -136,6 +167,35 @@ const json = (x) => JSON.parse(JSON.stringify(x));       // number keys -> strin
     if (d) sErrs.push(d);
   }
   report("learned bot memory after all games (model of you + lessons)", C.MAX_SLOT, sErrs);
+}
+// 6b. both networks at every bot turn of the recorded games
+{
+  const errs = [];
+  let n = 0, worst = 0;
+  load("net_decisions.json").forEach((g, gi) => {
+    const rec = g.rec, bots = [];
+    for (const name of ["v1", "v2"]) for (let i = 1; i < rec.n; i++) bots.push([name, i, new C.NetBot(i, name, new C.Rng(g.seed_base + i))]);
+    let players = [], k = 0;
+    for (let i = 0; i < rec.n; i++) players.push(C.makePlayer(i, i === 0 ? "You" : "Bot " + i, i === 0));
+    rec.rounds.forEach((rd, r) => {
+      const pub = players.map((p) => Object.assign({}, p));
+      for (const [name, pid, b] of bots) {
+        if (!players[pid].alive) continue;
+        const ch = b.choose(pub, r + 1), [r2, name2, pid2, mix, act, tgt] = g.decisions[k++];
+        const names = (m) => m.map((e) => [e[0], e[1]]);
+        const d = diff([r + 1, name, pid, names(b.last_mix), ch.action, ch.target], [r2, name2, pid2, names(mix), act, tgt], `game ${gi} round ${r + 1} ${name} bot ${pid}`);
+        if (d) errs.push(d);
+        else mix.forEach((e, i) => { worst = Math.max(worst, Math.abs(e[2] - b.last_mix[i][2])); });
+        n++;
+      }
+      const out = C.resolveRound(players, C.roundActions(rd));
+      for (const [, , b] of bots) b.observe(pub, out.actions);
+      players = out.players;
+    });
+    if (k !== g.decisions.length) errs.push(`game ${gi}: ${k} decisions vs ${g.decisions.length}`);
+  });
+  if (worst > 1e-4) errs.push(`largest probability difference ${worst}`);
+  report(`Neural v1 and v2: probabilities (largest difference ${worst.toExponential(1)}) + chosen action/target`, n, errs);
 }
 // 7. after-game re-tuning
 {
