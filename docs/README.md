@@ -9,6 +9,7 @@ and no server. Open `index.html` (double-click it) to play, or go to https://tom
 |---|---|
 | `index.html` | the page |
 | `js/core.js` | rules, solved 2-player game, opponent model, old bot, learning, re-tuning, neural networks |
+| `assets/forest_bg.png` | background of the title page |
 | `js/ui.js` | the screens (canvas, 1280 x 720), same layout and controls as the pygame game |
 | `js/v2p.js` | the 676 solved values of the 2-player game (exported) |
 | `js/v15data.js` | the weights of Neural v1 and v2 and the script of the sample game (exported) |
@@ -20,7 +21,6 @@ Everything is calculated in the visitor's browser. Game records and the bots' me
 Differences from the desktop game:
 
 - QUIT on the game-over screen returns to the title page, because a web page cannot close itself.
-- The title page has a plain background.
 - The probabilities shown in REPLAY are kept only until the next game, because browser storage is small.
 
 ## Same results as the Python game
