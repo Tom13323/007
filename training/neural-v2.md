@@ -91,20 +91,7 @@ About 1,000 games per setting. Luck moves a win rate by about ±0.015.
 | Unfinished after 60 rounds | .014 | .034 | .004 |
 | 1 vs 1 against the old bot | **.674** | .599 | – |
 
-## 6. Against the real me
-
-The tests above use models of me. These are my real games, counted on 2026-12-22:
-
-| My win rate | Old bot (Hard) | Neural v1 | Neural v2 |
-|---|---|---|---|
-| 1 vs 1 | 44 % (15 of 34) | 26 % (8 of 31) | 48 % (14 of 29) |
-| 1 vs 4 | 27 % (39 of 144) | 20 % (35 of 179) | 27 % (41 of 150) |
-
-So v2 did **not** turn out harder for me than v1, although it scored better in most tests. I played these games at
-different times, and the old bot's games include earlier versions of the game, so this is not a clean comparison.
-It still points to the main limit: the network learned to beat a copy of how I used to play.
-
-## 7. Limits
+## 6. Limits
 
 - It cannot adapt when I change my style, because it does not learn between games.
 - The Machine Gun is still rare in real games: a bot fired one in 1 of 179. It is reliable only when the opponent
