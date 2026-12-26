@@ -1,9 +1,12 @@
 # 007: Only one shall stand
 Author: Tom13323
 
-## ▶ [Play it in your browser: tom13323.github.io/007](https://tom13323.github.io/007/)
+## ▶ [Play the pixel art version (v21)](https://tom13323.github.io/007/v21/): a campfire, animated characters and sound
 
-No installation. The website is version 15: the same rules, bots and neural networks as the desktop game.
+## ▶ [Play the classic version (v15)](https://tom13323.github.io/007/): clean and simple screens, loads fast
+
+No installation. The classic version is version 15: the same rules, bots and neural networks as the desktop game.
+Version 21 is version 15 with pixel art, animation and sound added; the gameplay is the same (only the keys are now 1 to 6, and there is an optional 2-second Fast mode).
 
 *How's your luck? Wanna gamble?*
 
