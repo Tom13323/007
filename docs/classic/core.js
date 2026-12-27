@@ -1,15 +1,15 @@
 /*
- * 007 v15 website - game core: rules engine, solved 2-player game, opponent model, bot, learning,
- * after-game re-tuning and the two neural networks.  A port of 007-premode-pygame-v15.py and
- * 007-train-bot.py; tests/run_tests.js checks that it computes the same results as the Python game.
+ * 007, classic website - game core: rules engine, solved 2-player game, opponent model, bot, learning,
+ * after-game re-tuning and the two neural networks.  It calculates the same as game/rules.py
+ * and game/bots/ in Python.
  * To match Python exactly: Python's sum() -> pysum(), dicts keyed by player id -> Map, max()/min() keep the first best.
  * Works in the browser (global `Core`) and in Node (require).
  */
 (function (root) {
   "use strict";
-  // the 676 solved values of the 2-player game (js/v2p.js)
+  // the 676 solved values of the 2-player game (v2p.js)
   const V2P = (typeof module !== "undefined" && typeof require !== "undefined") ? require("./v2p.js") : root.V2P_TABLE;
-  // the two trained networks and the sample game, exported from the v15 game (js/v15data.js)
+  // the two trained networks and the sample game, exported from the Python game (v15data.js)
   const V15 = (typeof module !== "undefined" && typeof require !== "undefined") ? require("./v15data.js") : root.V15_DATA;
 
   // ============================================================== constants and tuned variables
@@ -1024,7 +1024,7 @@
     removeItem(k) { this.m.delete(k); }
   }
 
-  // ============================================================== after-game re-tuning (007-train-bot.py)
+  // ============================================================== after-game re-tuning (update_params in Python)
   const GRID_W = [1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0];
   // values tried for PATTERN_ROUNDS
   const GRID_R = [0.0, 2.0, 4.0, 8.0, 12.0, 16.0, 24.0, 32.0];

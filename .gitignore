@@ -1,7 +1,10 @@
-# game records and bot memory stay on your computer
-bot_data_v10/
-play_data/
-docs/tests/cases/
+# pictures and sounds: unpacked from docs/v21/007v21.tar.gz by the first start
+assets/
+assets.part/
+# your games and what the bots know about you stay on your computer
+my_games/
+# results of a training
+training/output/
 # keys and Python's cache
 *key*.txt
 __pycache__/

@@ -1,105 +1,107 @@
 # 007: Only one shall stand
 Author: Tom13323
 
-## ▶ [Play the pixel art version (v21)](https://tom13323.github.io/007/v21/): a campfire, animated characters and sound
+*How's your luck? Wanna gamble?* A game of simultaneous decisions: you against 1, 2 or 4 bots. Every round everyone secretly picks one action at the same time. The last player alive wins.
 
-## ▶ [Play the classic version (v15)](https://tom13323.github.io/007/): clean and simple screens, loads fast
+### ▶ [Play the campfire version](https://tom13323.github.io/007/v21/) (pixel art, animation, sound)
+### ▶ [Play the classic version](https://tom13323.github.io/007/) (simple screens, loads fast)
 
-No installation. The classic version is version 15: the same rules, bots and neural networks as the desktop game.
-Version 21 is version 15 with pixel art, animation and sound added; the gameplay is the same (only the keys are now 1 to 6, and there is an optional 2-second Fast mode).
+No installation. Both have the same rules, bots and neural networks.
 
-*How's your luck? Wanna gamble?*
-
-A multi-round, simultaneous-decision game: you against 1, 2 or 4 bots. Every round, everyone secretly picks
-one action at the same time. The last player alive wins.
+![The friends have just sat down at the campfire](docs/screenshot.png)
 
 ## How to play
 
-At its core 007 is rock-paper-scissors with bullets. Shoot beats Reload (a reloading player is defenseless),
-Defense beats Shoot (the shot is blocked), Reload beats Defense (you gain a bullet, they gain nothing). You
-must Reload before you can Shoot, and everyone's bullets are public, so the others can guess what you can afford.
+007 is rock-paper-scissors with bullets. Shoot beats Reload, Defense beats Shoot, and Reload beats Defense (you gain a bullet, they gain nothing). You must Reload before you can Shoot, and everybody's bullets are public.
 
-| Key | Action | Cost and effect |
+| Action | Key (classic website) | Cost and effect |
 |---|---|---|
-| R | Reload | +1 bullet, defenseless |
-| S | Shoot | -1 bullet, attack one player |
-| D | Defense | free, blocks Shoot and Bomb |
-| B | Bomb | -(living players - 1) bullets, shoots everyone else |
-| E | Reflect | once per game; Shoot and Bomb bounce back and the attackers die |
-| M | Machine Gun | -10 bullets, goes through Defense and Reflect |
+| Reload | 1 (R) | +1 bullet, defenseless |
+| Shoot | 2 (S) | -1 bullet, attacks one player |
+| Defense | 3 (D) | free, blocks Shoot and Bomb |
+| Bomb | 4 (B) | -1 bullet for every living opponent, shoots at all of them |
+| Reflect | 5 (E) | once per game; Shoot and Bomb bounce back and the attackers die |
+| Machine Gun | 6 (M) | -10 bullets, goes through Defense and Reflect |
 
 Two shots at each other cancel. Machine Gun against Machine Gun: both die. One more rule is hidden in the game.
 
-**New here?** Press **Sample game** on the Instruction page: a guided five-round game that shows you what to press.
+**New here?** Click **Sample game**: five guided rounds that show you what to press.
 
-## Five opponents
+## The bots
 
-| Button | What plays | Learns from your games? | How it was made |
+| Button | How it plays | Learns from your games? | How it was made |
 |---|---|---|---|
-| Easy, Normal, Hard | The old bot: a solved 2-player game, a model of your habits, and look-ahead for 3 and 5 players | Yes, after every game | [training/old-bot.md](training/old-bot.md) |
-| Neural v1 | A neural network trained with PPO on 50,000 simulated games | No | [training/neural-v1.md](training/neural-v1.md) |
-| Neural v2 | A second network, 600,000 games, trained to break a player who only defends | No | [training/neural-v2.md](training/neural-v2.md) |
+| Easy, Normal, Hard | The old bot: the solved 2-player game, a model of your habits, and look-ahead with 3 and 5 players | yes | [Section 1](game/bots/Bot%20description.md#1-the-old-bot) |
+| Neural v1 | A neural network, trained on 50,000 simulated games | no | [Section 2](game/bots/Bot%20description.md#2-neural-v1) |
+| Neural v2 | A second network, 600,000 games, trained to break a player who only defends | no | [Section 3](game/bots/Bot%20description.md#3-neural-v2) |
 
-Each of these three documents explains how the bot was built or trained, why each setting was chosen, how it was
-tested, and where it is still weak.
+How the bots work and how they were trained is explained in one document: **[Bot description](game/bots/Bot%20description.md)**.
 
-## New in version 15
-
-- **Two neural networks** to play against, in the desktop game and on the website.
-- **Replay with probabilities.** After a game, press REPLAY: every round shows how likely each bot was to choose
-  each action, and for Shoot and Machine Gun how likely each target was. The move it made is highlighted.
-- **Sample game**, the guided first game.
+After a match, **Replay** shows for every round how likely each bot was to choose each action.
 
 ## Run it on your computer
 
-You need Python 3.
+You need Python 3.9 or newer.
 
 ```
 pip install -r requirements.txt
-python 007-premode-pygame-v15.py               # play
-python 007-premode-pygame-v15.py --selftest    # check the rules, the solver, the bots and the networks
+python play.py              # the campfire
+python play.py --classic    # simple screens
+python play.py --help       # all options
 ```
 
-`requirements.txt` installs pygame and numpy. Only the neural networks need numpy; without it their buttons are
-grey and the rest works.
+The first start unpacks the pictures and sounds from the website's archive into `assets/`. Your games are saved in `my_games/` on your computer (on the websites: in your browser). Nothing is sent anywhere.
 
-In the game, Space skips the animation of a round. Options: `--mode 1|2|4`,
-`--difficulty easy|normal|hard|neural|neural2`, `--timer 2|3|5|10`, `--skip-tutorial`, `--data-dir DIR`.
+## Map of the code
 
-Your game records stay on your computer (on the website: in your browser). Nothing is sent anywhere.
+```
+play.py                            START HERE: Game Setup -> match -> save the game
+game/
+├── rules.py                       THE RULES: what every action costs and who is out
+├── settings.py                    where the files are, command line options
+├── bots/                          THE BOTS
+│   ├── Bot description.md         how the bots work and how they were trained
+│   ├── old_bot.py                 Easy, Normal, Hard: solved game, your habits, memory, tuning
+│   ├── neural_v1.py               the first network
+│   └── neural_v2.py               the second network
+├── screens/                       THE SCREENS of both looks
+│   ├── table.py                   colours, letters, icons; the simple table and its buttons
+│   ├── match.py                   your turn, the round animation, the match, replay, result
+│   └── menu.py                    sample game; the simple title page and Game Setup
+└── campfire/                      THE CAMPFIRE LOOK
+    ├── opening.py                 title page, paper with the rules, Game Setup
+    ├── scenery.py                 pixel letters, forest, friends, walk to the fire
+    ├── start_and_end.py           the friends say hello, "Are you ready?", farewell
+    ├── view.py                    the scene during a match
+    ├── acting.py                  what everybody does, and when
+    ├── buttons_and_notes.py       action buttons, notes, clock, speech bubbles
+    └── shots_and_sounds.py        bullets, shields, Machine Gun; fire, crickets, claps
+training/                          HOW THE BOTS WERE MADE
+├── train_old_bot.py               solves the 2-player game, rebuilds the old bot's memory
+├── train_neural_v1.py             the training of Neural v1
+├── train_neural_v2.py             the training of Neural v2
+└── train_shared.py                what both networks share: players, one game, PPO
+neural_network_bot/                THE TWO TRAINED NETWORKS
+├── neural_v1.npz
+└── neural_v2.npz
+single_file/                       THE SAME PROGRAMS IN ONE FILE EACH
+├── 007-premode-pygame-v15_final.py     version 15: the classic look
+└── 007-friends-pygame-v21_final.py     version 21: the campfire (to read; play it with play.py)
+docs/                              THE TWO WEBSITES (GitHub Pages needs this name), see docs/README.md
+├── index.html, classic/           the classic version
+└── v21/                           the campfire version
+```
 
-## Where things are
-
-| Path | What |
-|---|---|
-| `007-premode-pygame-v15.py` | The game: rules, bots, networks, screens (current version) |
-| `REINFORCED_BOT/models/reinforced_bot.npz` | Neural v1, the trained weights |
-| `REINFORCED_BOT/v2/models/reinforced_bot_v2.npz` | Neural v2, the trained weights |
-| `training/` | How the three kinds of bot were made |
-| `007-train-bot.py` | Re-tunes the old bot from your recorded games. The game runs it after every match |
-| `docs/` | The website (JavaScript) |
-
-Keep the folders as they are: the game looks for the two networks in `REINFORCED_BOT/`.
-
-## How the website is tied to the game
-
-The website is a JavaScript port, so it could drift away from the Python game. Three things prevent that:
-
-1. `docs/tools/export_from_python.py` reads the solved table, both networks and the sample game straight out of
-   `007-premode-pygame-v15.py` and the `.npz` files.
-2. `docs/version.json` stores a fingerprint of the game file and of both networks.
-3. `docs/tests/run_tests.js` fails if a fingerprint no longer matches. With recorded games available, it also
-   checks that both versions compute the same bot decisions.
+Every file begins with an explanation of what it does and which parts it has. `rules.py` knows nothing about bots or screens; the bots use it to look ahead, and the screens draw what it returns. To see how a round works, start with `resolve_round()` in `game/rules.py`, then `run_match()` in `game/screens/match.py`.
 
 ## Use of AI
 
-Parts of the code and documentation were written with help from Claude (Anthropic), running in Claude Code,
-under my direction.
+Parts of the code and documentation were written with help from Claude (Anthropic), running in Claude Code, under my direction. The first drawings of the friends were made with ChatGPT and then redrawn for the game.
 
 ## Credits
 
-- Built with [pygame](https://www.pygame.org) (LGPL) and [NumPy](https://numpy.org) (BSD).
-- The networks were trained with [PyTorch](https://pytorch.org).
+- Built with [pygame](https://www.pygame.org) (LGPL) and [NumPy](https://numpy.org) (BSD). The networks were trained with [PyTorch](https://pytorch.org). [pygbag](https://github.com/pygame-web/pygbag) runs the campfire version in the browser.
+- Sounds: listed in [docs/README.md](docs/README.md)
 
 ## Licence
 

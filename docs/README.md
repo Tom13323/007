@@ -1,47 +1,40 @@
-# 007 v15: website version
+# The two websites
 
-The same game as `007-premode-pygame-v15.py`, rewritten in JavaScript so it runs in any browser: no installation
-and no server. Open `index.html` (double-click it) to play, or go to https://tom13323.github.io/007/.
+GitHub Pages shows this folder. It must be called `docs`, and `index.html` must lie at the top.
 
-## Files
+| What | Address | Files here |
+|---|---|---|
+| Classic version | https://tom13323.github.io/007/ | `index.html` (the page) and `classic/` (the game, written in JavaScript) |
+| Campfire version | https://tom13323.github.io/007/v21/ | `v21/` (the Python game itself, running in the browser) |
+| Picture of the README | | `screenshot.png` |
+
+**`classic/`**
 
 | File | What |
 |---|---|
-| `index.html` | the page |
-| `js/core.js` | rules, solved 2-player game, opponent model, old bot, learning, re-tuning, neural networks |
-| `assets/forest_bg.png` | background of the title page |
-| `js/ui.js` | the screens (canvas, 1280 x 720), same layout and controls as the pygame game |
-| `js/v2p.js` | the 676 solved values of the 2-player game (exported) |
-| `js/v15data.js` | the weights of Neural v1 and v2 and the script of the sample game (exported) |
-| `version.json` | fingerprints of the game file and the networks this website was made from |
+| `core.js` | rules, solved 2-player game, old bot, learning, neural networks |
+| `ui.js` | the screens |
+| `v2p.js` | the 676 solved values of the 2-player game |
+| `v15data.js` | the two networks and the sample game |
+| `forest_bg.png` | background of the title page |
 
-Everything is calculated in the visitor's browser. Game records and the bots' memory are saved in its
-`localStorage`. The old bots learn from each visitor's games; the neural networks do not.
+**`v21/`** is made from the Python game with [pygbag](https://github.com/pygame-web/pygbag); nothing in it is written by hand.
 
-Differences from the desktop game:
+| File | What |
+|---|---|
+| `007v21.tar.gz` | code, pictures and sounds in one archive. `python play.py` takes its pictures and sounds from here too, so they are stored only once |
+| `index.html`, `favicon.png` | the page that loads the archive |
 
-- QUIT on the game-over screen returns to the title page, because a web page cannot close itself.
-- The probabilities shown in REPLAY are kept only until the next game, because browser storage is small.
+Games are saved only in the visitor's own browser.
 
-## Same results as the Python game
+## Sounds in the campfire version
 
-```
-python docs/tools/export_from_python.py    # writes the exported files and the expected results (tests/cases/)
-node docs/tests/run_tests.js               # compares the JavaScript with them
-```
-
-After any change to the game, run both again. `run_tests.js` fails if the game file or a network no longer matches
-`version.json`.
-
-The tests compare the rules engine, the solved 2-player mixes for every position, the position scores, every
-decision of the old bot and of both networks in recorded games, the learned memory and the re-tuning. Numbers must
-agree to 1e-9. For the networks it is 1e-4, because Python calculates them with 32-bit numbers.
-
-`tests/cases/` contains real game records and stays private (it is in `.gitignore`). Without it, only the checks of
-`version.json` and the sample game run. `export_from_python.py --site-only` works without game records.
-
-## Test options
-
-Add them to the address, for example `index.html?autoplay=1&fast=1`: `autoplay=1` (a scripted player), `fast=1`,
-`skiptutorial=1`, `storage=memory` (save nothing), `mode=1|2|4`, `difficulty=easy|normal|hard|neural|neural2`,
-`timer=2|3|5|10`, `seed=N`, `page=2`, `mouse=x,y`, `timerframes=1` and `hold=gameover` (for headless screenshots).
+| Sound | From | Licence |
+|---|---|---|
+| fire | ["Campfire 02" by HECKFRICKER](https://freesound.org/people/HECKFRICKER/sounds/729396/) | CC0 |
+| crickets | ["200906 Cricket, single close loud, PEC pm" by TRP](https://freesound.org/people/TRP/sounds/568820/) | CC0 |
+| claps | ["Palmas sevillanas"](https://commons.wikimedia.org/wiki/File:Palmas_sevillanas_(flamenco_clapping),_220_BPM.ogg) by Santiago Sánchez Cifuentes | CC0 |
+| Bomb | ["Puff Boom" by saangosu](https://freesound.org/people/saangosu/sounds/815438/) | CC0 |
+| blocked shot | ["SingleKnock_Wood" by NoisyRedFox](https://freesound.org/people/NoisyRedFox/sounds/742356/) | CC0 |
+| going out | ["Pillow Smash" by daymonjlong](https://freesound.org/people/daymonjlong/sounds/344669/) | CC0 |
+| Shoot, Reflect, Machine Gun | calculated for this game | |

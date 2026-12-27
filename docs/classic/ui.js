@@ -1,5 +1,5 @@
 /*
- * 007 v15 website - the screens: the pygame interface of 007-premode-pygame-v15.py redrawn on a
+ * 007, classic website - the screens: the simple look of the Python game (--classic) redrawn on a
  * 1280 x 720 <canvas>, with the same layout, colours, timings and controls.  Each screen is an async
  * function that waits for the next frame with `await frame()` (pygame's clock.tick + display.flip).
  * Test options in the address: autoplay=1, fast=1, skiptutorial=1, games=N, mode=1|2|4,
@@ -1111,7 +1111,7 @@
   }
   // title page background
   const forest = new Image();
-  forest.src = "assets/forest_bg.png";
+  forest.src = "classic/forest_bg.png";
   // the two introduction pages: [title, lines]
   const TUTORIAL = [["007", ["Multi-round simultaneous decision games, see who's the last to survive."]], ["Instruction", null]];
 
