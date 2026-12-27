@@ -44,4 +44,4 @@ agree to 1e-9. For the networks it is 1e-4, because Python calculates them with 
 
 Add them to the address, for example `index.html?autoplay=1&fast=1`: `autoplay=1` (a scripted player), `fast=1`,
 `skiptutorial=1`, `storage=memory` (save nothing), `mode=1|2|4`, `difficulty=easy|normal|hard|neural|neural2`,
-`timer=3|5|10`, `seed=N`, `page=2`, `mouse=x,y`, `timerframes=1` and `hold=gameover` (for headless screenshots).
+`timer=2|3|5|10`, `seed=N`, `page=2`, `mouse=x,y`, `timerframes=1` and `hold=gameover` (for headless screenshots).

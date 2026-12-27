@@ -64,7 +64,7 @@ python 007-premode-pygame-v15.py --selftest    # check the rules, the solver, th
 grey and the rest works.
 
 In the game, Space skips the animation of a round. Options: `--mode 1|2|4`,
-`--difficulty easy|normal|hard|neural|neural2`, `--timer 3|5|10`, `--skip-tutorial`, `--data-dir DIR`.
+`--difficulty easy|normal|hard|neural|neural2`, `--timer 2|3|5|10`, `--skip-tutorial`, `--data-dir DIR`.
 
 Your game records stay on your computer (on the website: in your browser). Nothing is sent anywhere.
 

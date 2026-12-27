@@ -6,6 +6,8 @@ v15 = v13 + probabilities in REPLAY: every round shows, for every bot, the proba
       really drew its move from, and for Shoot / Machine Gun the probability of each target.  The move it
       then made is highlighted.  The Instruction page has a "Sample game" button: a scripted 1 vs 4 teaching
       game (SAMPLE_ROUNDS, sample_game) that is never recorded.  Rules, bots and play are the same as in v13 (v14's Nash v3 is not here).
+      Added 2026-12-26: Fast mode (Game Setup, --timer 2): 2 seconds for every choice; a round in which nobody dies is
+      shown twice as fast and the next one starts at once, a round with a death is shown as usual.
 v13 = v12 + a second network: the Game setup screen has FIVE bot buttons - Easy / Normal / Hard (the
       old bot), NEURAL v1 and NEURAL v2 - and every one works with 1 vs 1, 1 vs 2 and 1 vs 4.
 v12 = v10.2 (same rules, bots, title page, instructions) + the NEURAL (v1) button.
@@ -91,7 +93,7 @@ Command line
     python 007-premode-pygame-v15.py --solve           re-solve the 2-player table
     python 007-premode-pygame-v15.py --autoplay --headless --games 3 --data-dir DIR --nn-data-dir DIR2 --nn2-data-dir DIR3
                                                        scripted test run (use DIRs that are not your real data)
-    Options: --mode 1|2|4, --difficulty easy|normal|hard|neural|neural2, --timer 3|5|10, --skip-tutorial,
+    Options: --mode 1|2|4, --difficulty easy|normal|hard|neural|neural2, --timer 2|3|5|10, --skip-tutorial,
              --hotseat (Testing mode: every player is human), --data-dir DIR, --nn-data-dir DIR,
              --nn2-data-dir DIR, --seed N
 
@@ -2968,11 +2970,15 @@ def draw_replay_mix(ctx, players, acts):
                 ax += item(nm, q, ax, ay + 22, avatar_color({"id": t}), did.get("action") == a and did.get("target") == t, space) + step
 
 
+FAST_TIMER = 2                     # seconds per choice in Fast mode
+
+
 def play_reveal(ctx, players_before, outcome, viewer_id, wait_click):
     """Animate the result of one round.
 
     It shows everybody's action, the shots and their results, then the result banner.  Space or Enter
-    jumps to the end; with wait_click it then waits for one more press.
+    jumps to the end; with wait_click it then waits for one more press.  Fast mode (not in REPLAY): when
+    nobody dies the round is twice as fast and the next one starts at once.
     """
     pos = layout(players_before, viewer_id)
     acts = outcome["actions"]
@@ -2982,19 +2988,21 @@ def play_reveal(ctx, players_before, outcome, viewer_id, wait_click):
     lines = describe_events(players_before, outcome)
     t_real0 = time.time()
     banner_t = end + 0.15
-    total = banner_t + 0.9
+    hasty = ctx.cfg.get("timer") == FAST_TIMER and not ctx.replaying and not outcome["deaths"]
+    total = banner_t + (0.0 if hasty else 0.9)
+    pace = speed() * (2 if hasty else 1)
     logged = False
     skip = False
     while True:
         ctx.clock.tick(60)
-        t = (time.time() - t_real0) * speed()
+        t = (time.time() - t_real0) * pace
         for e in pump_events(ctx):
             if e.type == pygame.KEYDOWN and key_of(e) in (pygame.K_SPACE, pygame.K_RETURN):
                 skip = True
             if e.type == pygame.MOUSEBUTTONDOWN and t > banner_t:
                 skip = True
         if skip and t < total:
-            t_real0 -= (total - t) / speed()
+            t_real0 -= (total - t) / pace
             t = total
             skip = False
         if t >= banner_t and not logged:
@@ -3584,8 +3592,8 @@ def menu(ctx, cfg):
     card_rects = [pygame.Rect(70 + i * 380, 130, 360, 150) for i in range(3)]
     diffs = ["easy", "normal", "hard", "neural", "neural2"]
     diff_rects = [pygame.Rect(70 + i * 126, 360, 116, 54) for i in range(5)]
-    timers = [3, 5, 10]
-    timer_rects = [pygame.Rect(720 + i * 130, 360, 110, 54) for i in range(3)]
+    timers = [3, 5, 10, FAST_TIMER]
+    timer_rects = [pygame.Rect(720 + i * 130, 360, 130 if i == 3 else 110, 54) for i in range(4)]
     hot_rect = pygame.Rect(70, 480, 230, 56)          # Testing mode button; its colour shows ON (red) / OFF
     start_rect = pygame.Rect(W // 2 - 140, 600, 280, 76)
     help_rect = pygame.Rect(70, 610, 200, 56)
@@ -3659,7 +3667,11 @@ def menu(ctx, cfg):
             sel = cfg["timer"] == tm
             rrect(ctx.screen, r, C_PANEL2 if sel else C_PANEL, 14)
             rrect(ctx.screen, r, C_GREEN if sel else (60, 66, 110), 14, 3 if sel else 2)
-            text(ctx, "body", f"{tm} s", r.center, C_TEXT, "center")
+            if tm == FAST_TIMER:                          # name on two lines, like NEURAL
+                text(ctx, "small", "FAST MODE", (r.centerx, r.centery - 11), C_TEXT, "center")
+                text(ctx, "small", f"{tm} s", (r.centerx, r.centery + 11), C_TEXT, "center")
+            else:
+                text(ctx, "body", f"{tm} s", r.center, C_TEXT, "center")
         on = cfg["hotseat"]
         rrect(ctx.screen, hot_rect, (90, 36, 46) if on else C_PANEL, 14)
         rrect(ctx.screen, hot_rect, C_RED if on else (60, 66, 110), 14, 3)
@@ -3692,7 +3704,7 @@ def parse_args(argv):
     ap.add_argument("--fast", action="store_true")
     ap.add_argument("--mode", type=int, choices=(1, 2, 4), default=4, help="number of opponents")
     ap.add_argument("--difficulty", choices=("easy", "normal", "hard", "neural", "neural2"), default="normal")
-    ap.add_argument("--timer", type=int, choices=(3, 5, 10), default=10)
+    ap.add_argument("--timer", type=int, choices=(FAST_TIMER, 3, 5, 10), default=10)
     ap.add_argument("--hotseat", action="store_true")
     ap.add_argument("--skip-tutorial", action="store_true")
     ap.add_argument("--seed", type=int)

@@ -3,7 +3,7 @@
  * 1280 x 720 <canvas>, with the same layout, colours, timings and controls.  Each screen is an async
  * function that waits for the next frame with `await frame()` (pygame's clock.tick + display.flip).
  * Test options in the address: autoplay=1, fast=1, skiptutorial=1, games=N, mode=1|2|4,
- * difficulty=easy|normal|hard|neural|neural2, timer=3|5|10, seed=N, storage=memory, mouse=x,y, page=2, timerframes=1,
+ * difficulty=easy|normal|hard|neural|neural2, timer=2|3|5|10, seed=N, storage=memory, mouse=x,y, page=2, timerframes=1,
  * hold=gameover (see README.md).
  */
 (function () {
@@ -21,6 +21,7 @@
     timer: Number(Q.get("timer") || 10), seed: Q.get("seed") === null ? null : Number(Q.get("seed")),
     storage: Q.get("storage") || "browser",
   };
+  const FAST_TIMER = 2;                       // seconds per choice in Fast mode
   // animation speed factor (4x with fast=1)
   const speed = () => (OPTS.fast ? 4.0 : 1.0);
   // time in seconds
@@ -775,16 +776,18 @@
     for (const p of outcome.players) after[p.id] = p;
     const lines = describeEvents(before, outcome);
     let tReal0 = now();
-    const bannerT = end + 0.15, total = bannerT + 0.9;
+    // Fast mode (not in REPLAY): when nobody dies the round is twice as fast and the next one starts at once
+    const hasty = ctx.cfg.timer === FAST_TIMER && !ctx.replaying && !outcome.deaths.length;
+    const bannerT = end + 0.15, total = bannerT + (hasty ? 0 : 0.9), pace = () => speed() * (hasty ? 2 : 1);
     let logged = false, skip = false;
     while (true) {
       await frame();
-      let t = (now() - tReal0) * speed();
+      let t = (now() - tReal0) * pace();
       for (const e of await pumpEvents()) {
         if (isKey(e, "space", "return")) skip = true;
         if (e.type === "MOUSEBUTTONDOWN" && t > bannerT) skip = true;
       }
-      if (skip && t < total) { tReal0 -= (total - t) / speed(); t = total; skip = false; }
+      if (skip && t < total) { tReal0 -= (total - t) / pace(); t = total; skip = false; }
       if (t >= bannerT && !logged) { ctx.log = ctx.log.concat([[`-- Round ${ctx.roundNo} --`, C_GOLD]], lines); logged = true; }
       const aliveVis = {};
       for (const p of before) aliveVis[p.id] = (p.id in death ? death[p.id] : 99) > t && p.alive;
@@ -1190,7 +1193,7 @@
       [4, "1 vs 4 Bots", "1H4B - five-player free-for-all"]];
     const cardRects = [0, 1, 2].map((i) => new Rect(70 + i * 380, 130, 360, 150));
     const diffs = ["easy", "normal", "hard", "neural", "neural2"], diffRects = diffs.map((d, i) => new Rect(70 + i * 126, 360, 116, 54));
-    const timers = [3, 5, 10], timerRects = [0, 1, 2].map((i) => new Rect(720 + i * 130, 360, 110, 54));
+    const timers = [3, 5, 10, FAST_TIMER], timerRects = [0, 1, 2, 3].map((i) => new Rect(720 + i * 130, 360, i === 3 ? 130 : 110, 54));
     const hotRect = new Rect(70, 480, 230, 56), startRect = new Rect(W / 2 - 140, 600, 280, 76), helpRect = new Rect(70, 610, 200, 56);
     const diffDesc = { easy: "More randomness.", normal: "Plays near-optimal and slowly learns your habits.",
       hard: "Near-optimal and exploits habits.", neural: "Neural network v1 (trained 2026-11-13). It does not learn from new games.",
@@ -1235,7 +1238,10 @@
       timerRects.forEach((r, i) => {
         const sel = cfg.timer === timers[i];
         rrect(g, r, sel ? C_PANEL2 : C_PANEL, 14); rrect(g, r, sel ? C_GREEN : [60, 66, 110], 14, sel ? 3 : 2);
-        text("body", `${timers[i]} s`, r.center, C_TEXT, "center");
+        if (timers[i] === FAST_TIMER) {                          // name on two lines, like NEURAL
+          text("small", "FAST MODE", [r.centerx, r.centery - 11], C_TEXT, "center");
+          text("small", `${timers[i]} s`, [r.centerx, r.centery + 11], C_TEXT, "center");
+        } else text("body", `${timers[i]} s`, r.center, C_TEXT, "center");
       });
       const on = cfg.hotseat;
       rrect(g, hotRect, on ? [90, 36, 46] : C_PANEL, 14); rrect(g, hotRect, on ? C_RED : [60, 66, 110], 14, 3);
