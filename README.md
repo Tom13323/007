@@ -87,7 +87,7 @@ neural_network_bot/                THE TWO TRAINED NETWORKS
 single_file/                       THE SAME PROGRAMS IN ONE FILE EACH
 ├── 007-premode-pygame-v15_final.py     version 15: the classic look
 └── 007-friends-pygame-v21_final.py     version 21: the campfire (to read; play it with play.py)
-docs/                              THE TWO WEBSITES (GitHub Pages needs this name), see docs/README.md
+docs/                              THE TWO WEBSITES (GitHub Pages needs this name), see docs/Websites and Sounds.md
 ├── index.html, classic/           the classic version
 └── v21/                           the campfire version
 ```
@@ -101,7 +101,7 @@ Parts of the code and documentation were written with help from Claude (Anthropi
 ## Credits
 
 - Built with [pygame](https://www.pygame.org) (LGPL) and [NumPy](https://numpy.org) (BSD). The networks were trained with [PyTorch](https://pytorch.org). [pygbag](https://github.com/pygame-web/pygbag) runs the campfire version in the browser.
-- Sounds: listed in [docs/README.md](docs/README.md)
+- Sounds: listed in [Websites and Sounds](docs/Websites%20and%20Sounds.md)
 
 ## Licence
 
